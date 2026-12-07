@@ -3470,10 +3470,15 @@ window.CatGame = (() => {
 // Balloons float in a bright sky and pop one by one in the locked draw
 // order. The last balloon never pops — it stays, gets a crown and a
 // "물주" stamp, and does a happy bounce. That is the payer.
-// The balloon is a single round body with a cute face (two big eyes, a
-// smile, a shine) — one simple shape, so it draws cleanly and prettily.
-// Highlight: "아슬아슬 터질 뻔" — one balloon swells up big and wobbles
-// hard, then shrinks back. Others freeze and dim + a banner + a sound.
+// The balloon is a single round body with a cute face — one simple shape,
+// so it draws cleanly and prettily. The face and the color are the drama:
+// as a balloon approaches its pop it swells bigger, its face goes from a
+// calm smile to nervous to panicked, and its color flushes red. In the
+// last 0.15s it holds at maximum inflation (a held breath), then POPS.
+// Highlight (반전): "휴~ 살았다!" — one balloon goes through the whole
+// pop sequence (max inflation, red, panic, creak) and the audience is
+// sure it will pop — then it sighs a big "휴~" and deflates back to
+// normal. Others freeze and dim during the build-up + a banner + a sound.
 // The protagonist can be the payer (survival-game exception). Small fake
 // wobbles telegraph each pop. When only 2 balloons remain, BOTH swell so
 // the payer is not revealed (막판 긴장 rule).
@@ -3486,6 +3491,10 @@ window.BalloonGame = (() => {
     { x: 0.12, y: 0.10, s: 1.0 }, { x: 0.55, y: 0.07, s: 0.8 },
     { x: 0.85, y: 0.14, s: 1.1 }, { x: 0.32, y: 0.20, s: 0.7 },
   ];
+  // Near-miss timing: the build-up (it looks like it will pop) then the
+  // sigh (it exhales and deflates). Total ~1.8s.
+  const NEAR_BUILD = 1.0;
+  const NEAR_SIGH = 0.8;
 
   function clamp(v, min, max) { return Math.min(max, Math.max(min, v)); }
   function lerp(a, b, t) { return a + (b - a) * t; }
@@ -3498,6 +3507,20 @@ window.BalloonGame = (() => {
     ctx.arcTo(x, y + h, x, y, rr);
     ctx.arcTo(x, y, x + w, y, rr);
     ctx.closePath();
+  }
+  // Blend a pastel balloon color toward red (the "about to pop" flush).
+  function mixColor(hex, t) {
+    const c = parseInt(hex.slice(1), 16);
+    const r = Math.round(lerp((c >> 16) & 255, 255, t * 0.6));
+    const g = Math.round(lerp((c >> 8) & 255, 60, t * 0.85));
+    const b = Math.round(lerp(c & 255, 60, t * 0.85));
+    return `rgb(${r},${g},${b})`;
+  }
+  // The face for a given swell (0 = calm, 1 = about to pop).
+  function faceFor(swell) {
+    if (swell <= 0) return 'calm';
+    if (swell < 0.55) return 'nervous';
+    return 'panic';
   }
 
   // Grid layout: 2 cols for <=4 players, 3 cols above. Returns the cell
@@ -3524,17 +3547,20 @@ window.BalloonGame = (() => {
     return { top, bottom, cols, rows, cellW, cellH, s, cells, cx: width / 2 };
   }
 
-  // How much a balloon swells (telegraph) before its pop. Ramps 0.5->1.0
-  // as the pop approaches, so the wobble grows. The last 2 balloons both
-  // swell at full strength (막판 긴장).
+  // How much a balloon swells (telegraph) before its pop. The ramp is
+  // quadratic so the inflation accelerates at the end (the final gasp).
+  // In the last 0.15s it holds at maximum (a held breath) — the swell is
+  // forced to 1.0 and the wobble stops. The last 2 balloons both swell at
+  // full strength (막판 긴장).
   function swellAmount(item, t, remaining) {
     if (t >= item.popTime) return 0;
     if (remaining === 2) return 1;
     const tele = item.telegraphDuration || 1;
     const since = item.popTime - t;
     if (since > tele) return 0;
+    if (since <= 0.15) return 1;
     const phase = 1 - since / tele;
-    return 0.5 + 0.5 * phase;
+    return 0.5 + 0.5 * phase * phase;
   }
 
   function drawStamp(ctx, x, y, scale = 1) {
@@ -3546,14 +3572,18 @@ window.BalloonGame = (() => {
     ctx.restore();
   }
 
-  // A cute balloon: a round body with a shine, a big-eyed smiling face, a
-  // knot, and a wavy string with a name tag. `swell` scales the body
-  // (telegraph); `wobble` is a sideways sway in pixels.
+  // A cute balloon: a round body with a shine, a face that changes with
+  // its state, a knot, and a wavy string with a name tag. `swell` scales
+  // the body (telegraph); `flush` (0-1) blends the body toward red;
+  // `face` is 'calm' | 'nervous' | 'panic' | 'relieved' | 'happy';
+  // `wobble` is a sideways sway in pixels.
   function drawBalloon(ctx, x, y, s, color, name, opts) {
     const o = opts || {};
     const swell = o.swell || 0;
-    const scale = 1 + swell * 0.28;
+    const scale = 1 + swell * 0.45;
     const wob = o.wobble || 0;
+    const face = o.face || 'calm';
+    const flush = o.flush || 0;
     ctx.save();
     if (o.dimmed) ctx.globalAlpha = 0.45;
     ctx.translate(x + wob, y);
@@ -3572,35 +3602,57 @@ window.BalloonGame = (() => {
     ctx.fillStyle = ink; ctx.font = '1000 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(name, 0, tagY + 0.5);
     // Knot.
-    ctx.fillStyle = color; ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1.5, s * 0.06);
+    ctx.fillStyle = flush > 0 ? mixColor(color, flush) : color; ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1.5, s * 0.06);
     ctx.beginPath(); ctx.moveTo(-s * 0.16, s * 0.92); ctx.lineTo(s * 0.16, s * 0.92); ctx.lineTo(0, s * 1.12); ctx.closePath(); ctx.fill(); ctx.stroke();
-    // Body: a round balloon.
-    ctx.fillStyle = color; ctx.strokeStyle = ink; ctx.lineWidth = Math.max(2, s * 0.08);
+    // Body: a round balloon, flushing red as it approaches its pop.
+    ctx.fillStyle = flush > 0 ? mixColor(color, flush) : color; ctx.strokeStyle = ink; ctx.lineWidth = Math.max(2, s * 0.08);
     ctx.beginPath(); ctx.ellipse(0, 0, s, s * 1.12, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     // Shine.
     ctx.fillStyle = 'rgba(255,255,255,.5)';
     ctx.beginPath(); ctx.ellipse(-s * 0.38, -s * 0.45, s * 0.22, s * 0.34, -0.4, 0, Math.PI * 2); ctx.fill();
-    // Face: big round eyes + a smile. When the balloon is the near-miss
-    // hero it gets wide worried eyes; when it is the payer it gets a crown.
-    const eyeR = o.worried ? s * 0.15 : s * 0.12;
-    ctx.fillStyle = ink;
-    ctx.beginPath(); ctx.arc(-s * 0.28, -s * 0.12, eyeR, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(s * 0.28, -s * 0.12, eyeR, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#fff';
-    ctx.beginPath(); ctx.arc(-s * 0.25, -s * 0.17, s * 0.045, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(s * 0.31, -s * 0.17, s * 0.045, 0, Math.PI * 2); ctx.fill();
-    // Blush.
-    ctx.fillStyle = 'rgba(255,120,150,.5)';
+    // Face. The eyes and mouth change with the state: calm (a smile),
+    // nervous (wide eyes, a flat mouth), panic (very wide eyes, an "o"
+    // mouth, a sweat drop), relieved (closed happy eyes, a soft smile),
+    // happy (closed happy eyes, a big smile — the payer).
+    if (face === 'relieved' || face === 'happy') {
+      // Closed happy eyes: two upward arcs ("^^").
+      ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1.6, s * 0.06); ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(-s * 0.28, -s * 0.1, s * 0.13, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
+      ctx.beginPath(); ctx.arc(s * 0.28, -s * 0.1, s * 0.13, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
+      // A soft (relieved) or big (happy) smile.
+      ctx.beginPath(); ctx.arc(0, s * 0.08, face === 'happy' ? s * 0.18 : s * 0.14, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+    } else {
+      const eyeR = face === 'panic' ? s * 0.16 : face === 'nervous' ? s * 0.14 : s * 0.12;
+      ctx.fillStyle = ink;
+      ctx.beginPath(); ctx.arc(-s * 0.28, -s * 0.12, eyeR, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(s * 0.28, -s * 0.12, eyeR, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.arc(-s * 0.25, -s * 0.17, s * 0.045, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(s * 0.31, -s * 0.17, s * 0.045, 0, Math.PI * 2); ctx.fill();
+      // Mouth: a smile (calm), a flat line (nervous), an "o" (panic).
+      ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1.4, s * 0.055); ctx.lineCap = 'round';
+      if (face === 'panic') {
+        ctx.fillStyle = ink;
+        ctx.beginPath(); ctx.arc(0, s * 0.18, s * 0.1, 0, Math.PI * 2); ctx.fill();
+      } else if (face === 'nervous') {
+        ctx.beginPath(); ctx.moveTo(-s * 0.12, s * 0.16); ctx.lineTo(s * 0.12, s * 0.16); ctx.stroke();
+      } else {
+        ctx.beginPath(); ctx.arc(0, s * 0.1, s * 0.14, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+      }
+      // A sweat drop when panicking.
+      if (face === 'panic') {
+        ctx.fillStyle = '#62b6ff'; ctx.strokeStyle = ink; ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(s * 0.52, -s * 0.55);
+        ctx.quadraticCurveTo(s * 0.66, -s * 0.3, s * 0.52, -s * 0.22);
+        ctx.quadraticCurveTo(s * 0.38, -s * 0.3, s * 0.52, -s * 0.55);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+      }
+    }
+    // Blush — redder as the balloon flushes.
+    ctx.fillStyle = `rgba(255,80,110,${0.5 + flush * 0.4})`;
     ctx.beginPath(); ctx.arc(-s * 0.48, s * 0.12, s * 0.09, 0, Math.PI * 2); ctx.fill();
     ctx.beginPath(); ctx.arc(s * 0.48, s * 0.12, s * 0.09, 0, Math.PI * 2); ctx.fill();
-    // Mouth: a smile, or a small "o" when worried.
-    ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1.4, s * 0.055); ctx.lineCap = 'round';
-    if (o.worried) {
-      ctx.fillStyle = ink;
-      ctx.beginPath(); ctx.arc(0, s * 0.18, s * 0.08, 0, Math.PI * 2); ctx.fill();
-    } else {
-      ctx.beginPath(); ctx.arc(0, s * 0.1, s * 0.14, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
-    }
     // Crown for the payer (the last balloon).
     if (o.crown) {
       ctx.fillStyle = '#ffd166'; ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1.5, s * 0.06);
@@ -3614,27 +3666,47 @@ window.BalloonGame = (() => {
     ctx.restore();
   }
 
-  // The pop burst: rays + confetti dots, fading over ~0.5s.
+  // The "휴~" sigh puff: a small white cloud with the sigh in it.
+  function drawSighPuff(ctx, x, y, s) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,253,244,.96)'; ctx.strokeStyle = ink; ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(x - s * 0.5, y, s * 0.28, 0, Math.PI * 2);
+    ctx.arc(x, y - s * 0.12, s * 0.34, 0, Math.PI * 2);
+    ctx.arc(x + s * 0.5, y, s * 0.28, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(x - s * 0.5, y, s * 0.28, 0, Math.PI * 2);
+    ctx.arc(x, y - s * 0.12, s * 0.34, 0, Math.PI * 2);
+    ctx.arc(x + s * 0.5, y, s * 0.28, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = ink; ctx.font = '1000 15px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('휴~', x, y - s * 0.02);
+    ctx.restore();
+  }
+
+  // The pop burst: rays + confetti dots, fading over ~0.5s. Bigger than
+  // before — the balloon pops at maximum inflation, so the burst is big.
   function drawBurst(ctx, x, y, s, progress) {
     const a = 1 - clamp(progress, 0, 1);
     ctx.save();
     ctx.globalAlpha = a;
-    ctx.strokeStyle = '#ff9f1c'; ctx.lineWidth = 3; ctx.lineCap = 'round';
-    for (let i = 0; i < 8; i += 1) {
-      const ang = (i / 8) * Math.PI * 2 + 0.3;
-      const r0 = s * 0.5 + progress * s * 0.4;
-      const r1 = s * 1.1 + progress * s * 0.9;
+    ctx.strokeStyle = '#ff9f1c'; ctx.lineWidth = 3.5; ctx.lineCap = 'round';
+    for (let i = 0; i < 12; i += 1) {
+      const ang = (i / 12) * Math.PI * 2 + 0.3;
+      const r0 = s * 0.6 + progress * s * 0.5;
+      const r1 = s * 1.4 + progress * s * 1.1;
       ctx.beginPath();
       ctx.moveTo(x + Math.cos(ang) * r0, y + Math.sin(ang) * r0);
       ctx.lineTo(x + Math.cos(ang) * r1, y + Math.sin(ang) * r1);
       ctx.stroke();
     }
     const colors = ['#ff9fbe', '#62b6ff', '#ffd166', '#7ed957', '#b388ff'];
-    for (let i = 0; i < 10; i += 1) {
-      const ang = (i / 10) * Math.PI * 2 + 0.9;
-      const r = s * (0.7 + progress * 1.1);
+    for (let i = 0; i < 14; i += 1) {
+      const ang = (i / 14) * Math.PI * 2 + 0.9;
+      const r = s * (0.8 + progress * 1.3);
       ctx.fillStyle = colors[i % colors.length];
-      ctx.beginPath(); ctx.arc(x + Math.cos(ang) * r, y + Math.sin(ang) * r, s * 0.1, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x + Math.cos(ang) * r, y + Math.sin(ang) * r, s * 0.12, 0, Math.PI * 2); ctx.fill();
     }
     ctx.restore();
   }
@@ -3660,7 +3732,7 @@ window.BalloonGame = (() => {
       ctx.font = '1000 34px system-ui, sans-serif';
       ctx.fillText(title, 360, 140);
       // The payer balloon, crowned, floating in the sky.
-      drawBalloon(ctx, 360, 380, 78, '#ff9fbe', payerName, { crown: true });
+      drawBalloon(ctx, 360, 380, 78, '#ff9fbe', payerName, { crown: true, face: 'happy' });
       ctx.fillStyle = '#e63946'; ctx.font = '1000 34px system-ui, sans-serif';
       ctx.fillText('마지막 풍선!', 360, 560);
       ctx.fillStyle = '#3b2416'; ctx.font = '1000 40px system-ui, sans-serif';
@@ -3675,7 +3747,7 @@ window.BalloonGame = (() => {
   function create(canvas, options) {
     const ctx = canvas.getContext('2d');
     let raf = 0; let items = []; let startTime = 0; let finished = false; let raceStarted = false; let lastCountdownNumber = 0;
-    let nearMissItem = null; let nearMissStart = -1; let nearMissFired = false;
+    let nearMissItem = null; let nearMissStart = -1; let nearMissFired = false; let nearMissSighed = false;
 
     function resize() {
       const rect = canvas.getBoundingClientRect(); const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -3709,17 +3781,21 @@ window.BalloonGame = (() => {
             }))
             : [{ time: 0.8 + Math.random() * 6.5, duration: 0.6 + Math.random() * 1.0 }],
           popped: false, poppedAt: null,
+          creakFired: false, fakeSoundPlayed: false,
         };
       });
-      // Highlight "아슬아슬 터질 뻔": one balloon swells up big and wobbles
-      // hard, then shrinks back. The protagonist is a balloon whose pop is
-      // >=2s away — the payer CAN be the protagonist (survival exception).
-      const nearCandidates = items.filter((item) => item.popTime - 2.0 >= 1.15);
+      // Highlight (반전) "휴~ 살았다!": one balloon goes through the whole
+      // pop sequence — max inflation, red, panic, creak — and the audience
+      // is sure it will pop. Then it sighs a big "휴~" and deflates. The
+      // hero is a balloon whose pop is >=2.5s after the near-miss starts,
+      // so it cannot pop during the twist. The payer CAN be the hero
+      // (survival exception).
+      nearMissStart = 1.0 + Math.random() * 3.0;
+      const nearCandidates = items.filter((item) => item.popTime >= nearMissStart + 2.5);
       nearMissItem = nearCandidates.length
         ? nearCandidates[Math.floor(Math.random() * nearCandidates.length)]
         : null;
-      nearMissStart = nearMissItem ? 1.0 + Math.random() * 4.0 : -1;
-      nearMissFired = false;
+      nearMissFired = false; nearMissSighed = false;
       resize(); drawScene(0);
     }
 
@@ -3752,20 +3828,34 @@ window.BalloonGame = (() => {
       roundedRect(ctx, width - 132, L.top + 4, 118, 32, 16); ctx.fill(); ctx.stroke();
       ctx.fillStyle = ink; ctx.font = '1000 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(`남은 풍선 ${remaining}`, width - 73, L.top + 20);
-      // Near-miss highlight: the hero swells and wobbles hard, others
-      // freeze (their bob freezes at the near-miss start) and dim + banner.
-      const nearMissing = nearMissItem && !nearMissItem.popped
-        && t >= nearMissStart && t < nearMissStart + 1.1;
-      if (nearMissing && !nearMissFired) {
+      // Near-miss (반전) phases: build-up (0-1.0s: the hero inflates to
+      // max, goes red and panicked, the others freeze and dim, a banner)
+      // then sigh (1.0-1.8s: the hero sighs "휴~" and deflates, relieved).
+      const nearElapsed = nearMissItem && !nearMissItem.popped ? t - nearMissStart : -1;
+      const nearBuilding = nearElapsed >= 0 && nearElapsed < NEAR_BUILD;
+      const nearSighing = nearElapsed >= NEAR_BUILD && nearElapsed < NEAR_BUILD + NEAR_SIGH;
+      const nearActive = nearBuilding || nearSighing;
+      if (nearBuilding && !nearMissFired) {
         nearMissFired = true;
         if (options.onTeeter) options.onTeeter(nearMissItem);
       }
-      const frozenT = nearMissing ? nearMissStart : t;
-      if (nearMissing) {
+      if (nearSighing && !nearMissSighed) {
+        nearMissSighed = true;
+        if (options.onSigh) options.onSigh(nearMissItem);
+      }
+      // During the build-up the other balloons freeze (their bob freezes at
+      // the near-miss start) and dim. During the sigh they resume.
+      const frozenT = nearBuilding ? nearMissStart : t;
+      if (nearBuilding) {
         ctx.fillStyle = 'rgba(255,253,244,.96)'; ctx.strokeStyle = ink; ctx.lineWidth = 2.5;
         roundedRect(ctx, L.cx - 62, L.top + 40, 124, 30, 15); ctx.fill(); ctx.stroke();
         ctx.fillStyle = '#e63946'; ctx.font = '1000 15px system-ui, sans-serif';
         ctx.fillText('⚡ 아슬아슬!', L.cx, L.top + 55);
+      } else if (nearSighing) {
+        ctx.fillStyle = 'rgba(255,253,244,.96)'; ctx.strokeStyle = ink; ctx.lineWidth = 2.5;
+        roundedRect(ctx, L.cx - 62, L.top + 40, 124, 30, 15); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#2a9d8f'; ctx.font = '1000 15px system-ui, sans-serif';
+        ctx.fillText('휴~ 살았다!', L.cx, L.top + 55);
       }
       // Balloons are drawn in lane order (the input order, never the rank —
       // the position must not reveal the pop order).
@@ -3784,12 +3874,22 @@ window.BalloonGame = (() => {
           drawBurst(ctx, cell.x, cell.y, s, 0);
           return;
         }
-        // Gentle bob (frozen during the near-miss for everyone but the hero).
-        const bobT = (item === nearMissItem) ? t : frozenT;
+        // The creak: once per balloon, when it enters its final gasp
+        // (the last 0.5s before its pop) — the stretching sound that
+        // builds to the pop.
+        if (!item.creakFired && t >= item.popTime - 0.5 && t < item.popTime) {
+          item.creakFired = true;
+          if (options.onCreak) options.onCreak(item);
+        }
+        // Gentle bob (frozen during the near-miss build-up for everyone
+        // but the hero).
+        const isNearHero = item === nearMissItem && nearActive;
+        const bobT = (isNearHero || !nearBuilding) ? t : frozenT;
         const bobY = Math.sin(bobT * 1.6 + item.phase) * s * 0.12;
         const swayX = Math.sin(bobT * 1.1 + item.phase * 2) * s * 0.08;
-        // Telegraph swell before the pop (ramps up as the pop approaches).
-        const swell = swellAmount(item, t, remaining);
+        // Telegraph swell before the pop (ramps up as the pop approaches,
+        // accelerating at the end; holds at max in the last 0.15s).
+        let swell = swellAmount(item, t, remaining);
         // Small fake wobbles (a soft swell, no freeze/banner).
         let fakeSwell = 0;
         item.fakeWobbles.forEach((w) => {
@@ -3802,22 +3902,46 @@ window.BalloonGame = (() => {
             }
           }
         });
-        const isNearHero = item === nearMissItem && nearMissing;
-        // The near-miss hero swells hard (up to ~1.6x) and wobbles hard.
-        const heroSwell = isNearHero
-          ? 0.6 + 0.4 * Math.sin(((t - nearMissStart) / 1.1) * Math.PI)
-          : 0;
-        const wobble = isNearHero
-          ? Math.sin(t * 14) * s * 0.16
-          : Math.sin(t * 6 + item.phase) * s * 0.05 * (swell + fakeSwell);
+        // The near-miss hero: during the build-up it inflates to max
+        // (the full pop sequence — the audience is sure it will pop);
+        // during the sigh it deflates back to normal.
+        let heroSwell = 0; let heroFace = null;
+        if (isNearHero) {
+          if (nearBuilding) {
+            heroSwell = clamp(nearElapsed / NEAR_BUILD, 0, 1);
+            heroFace = 'panic';
+          } else {
+            heroSwell = 1 - clamp((nearElapsed - NEAR_BUILD) / NEAR_SIGH, 0, 1);
+            heroFace = 'relieved';
+          }
+        }
+        const totalSwell = Math.max(swell, fakeSwell, heroSwell);
+        // The face follows the swell (calm -> nervous -> panic), except
+        // the near-miss hero (panic, then relieved) and the payer (happy).
         const isPayer = item.isPayer && remaining === 1;
+        const face = isPayer ? 'happy'
+          : heroFace || faceFor(totalSwell);
+        // The color flushes red as the balloon swells.
+        const flush = heroFace === 'panic' ? 1 : totalSwell;
+        // The wobble stops in the last 0.15s before the pop (the held
+        // breath) and during the near-miss build-up the hero shakes hard.
+        let wobble;
+        if (isNearHero && nearBuilding) {
+          wobble = Math.sin(t * 14) * s * 0.16;
+        } else if (t >= item.popTime - 0.15) {
+          wobble = 0;
+        } else {
+          wobble = Math.sin(t * 6 + item.phase) * s * 0.05 * totalSwell;
+        }
         drawBalloon(ctx, cell.x + swayX, cell.y + bobY, s, item.color, item.name, {
-          swell: Math.max(swell, fakeSwell, heroSwell),
-          wobble,
-          worried: isNearHero,
+          swell: totalSwell, wobble, face, flush,
           crown: isPayer,
-          dimmed: Boolean(nearMissing && item !== nearMissItem),
+          dimmed: Boolean(nearBuilding && item !== nearMissItem),
         });
+        // The sigh puff, next to the hero while it exhales.
+        if (isNearHero && nearSighing) {
+          drawSighPuff(ctx, cell.x + s * 1.1, cell.y - s * 0.9, s);
+        }
       });
       // The payer's moment: when only one balloon is left it gets a crown
       // (drawn above) and a "물주" stamp below it.
@@ -3872,7 +3996,7 @@ window.BalloonGame = (() => {
     return { start, stop, get _items() { return items; } };
   }
 
-  return { create, createResultImageBlob, _test: { layout, swellAmount } };
+  return { create, createResultImageBlob, _test: { layout, swellAmount, mixColor, faceFor } };
 })();
 
 </script>
@@ -4170,6 +4294,56 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMCAIA
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
     osc.connect(gain).connect(ctx.destination);
     osc.start(now); osc.stop(now + 0.14);
+  }
+
+  // Balloon stretch creak: a high, rapidly wobbling tone that rises as
+  // the balloon inflates — the tension sound before the pop.
+  function playCreakSound() {
+    const ctx = ensureAudio();
+    if (!ctx || !soundOn) return;
+    const now = ctx.currentTime + 0.01;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(900, now);
+    osc.frequency.exponentialRampToValueAtTime(1800, now + 0.4);
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    lfo.type = 'sine'; lfo.frequency.value = 28;
+    lfoGain.gain.value = 60;
+    lfo.connect(lfoGain).connect(osc.frequency);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.06, now + 0.05);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now); lfo.start(now);
+    osc.stop(now + 0.45); lfo.stop(now + 0.45);
+  }
+
+  // The near-miss sigh: a soft exhale ("휴~") — a low breath noise plus a
+  // gently falling tone.
+  function playSighSound() {
+    const ctx = ensureAudio();
+    if (!ctx || !soundOn) return;
+    const now = ctx.currentTime + 0.01;
+    const noise = ctx.createBufferSource();
+    noise.buffer = getNoiseBuffer(ctx);
+    const low = ctx.createBiquadFilter();
+    low.type = 'lowpass'; low.frequency.value = 900;
+    const noiseGain = ctx.createGain();
+    noiseGain.gain.setValueAtTime(0.12, now);
+    noiseGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.6);
+    noise.connect(low).connect(noiseGain).connect(ctx.destination);
+    noise.start(now); noise.stop(now + 0.65);
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(420, now);
+    osc.frequency.exponentialRampToValueAtTime(200, now + 0.55);
+    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.6);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now); osc.stop(now + 0.62);
   }
 
   // Octopus arm stretch: rising glissando + airy whoosh ("쭈욱").
@@ -4551,6 +4725,8 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMCAIA
       onShortcut: playShortcutSound,
       onWrongPackage: playWrongPackageSound,
       onBalloonPop: playBalloonPopSound,
+      onCreak: playCreakSound,
+      onSigh: playSighSound,
       onRaceStart: () => {
         raceStarted = true;
         els.statusText.textContent = `게임 중입니다.\n${game.ruleLabel}`;
