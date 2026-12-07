@@ -4065,6 +4065,497 @@ window.BalloonGame = (() => {
 
 </script>
   <script>
+// Day007 Mole Coffee Bean Hunt (2026-12-07 Jay approved the plan).
+// Moles pop up out of holes in a dirt mound one by one in the locked
+// draw order, each holding a coffee bean. Most beans are normal brown
+// beans. The LAST mole to pop up holds the golden bean (the payer bean)
+// — that mole is the payer. The moles that pop up stay up, so the mound
+// gradually fills with moles. The payer mole looks sheepish and nervous
+// (a big smile + a sweat drop): proud of the golden bean, nervous
+// about paying. It gets a "물주" stamp.
+// The mole is a single round body with a cute face (small eyes, a pink
+// nose, buck teeth, paws holding a bean) — simple shapes, so it draws
+// cleanly and prettily. Each mole rises out of its hole (clipped at the
+// dirt line, so it looks like it emerges from the ground).
+// Highlight (반전): "황금콩인 줄 알았는데!" — one mole peeks out (a
+// partial pop-up) holding a bean that glints gold. The others freeze
+// and dim + a "⚡ 황금콩?!" banner + a sparkle sound. The audience is
+// sure it is the payer bean. Then the glint fades (it is a normal brown
+// bean), the mole looks sheepish and ducks back down. The hero's real
+// pop-up happens later. The payer CAN be the hero (it fakes the audience
+// out early, then comes back last with the real golden bean). Small hole
+// rumbles telegraph each pop-up. When only 2 holes remain, BOTH rumble
+// so the payer is not revealed (막판 긴장 rule).
+window.MoleGame = (() => {
+  const ink = '#3b2416';
+  const maxTime = 9.2;
+  const DIRT = '#8b5e3c';
+  const DIRT_DARK = '#6b4423';
+  const HOLE = '#3a2415';
+  // Near-miss timing: the peek (it looks like the golden bean) then the
+  // reveal (it is a normal bean and the mole ducks back). Total ~1.8s.
+  const NEAR_BUILD = 1.0;
+  const NEAR_REVEAL = 0.8;
+
+  function clamp(v, min, max) { return Math.min(max, Math.max(min, v)); }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function roundedRect(ctx, x, y, w, h, r) {
+    const rr = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
+    ctx.closePath();
+  }
+
+  // Grid layout: 2 cols for <=4 players, 3 cols above. Returns the hole
+  // centers and the mole radius.
+  function layout(width, height, bottomLimit, count) {
+    const top = height < 560 ? 142 : 154;
+    const bottom = Math.min(height - (height < 560 ? 168 : 172), bottomLimit ?? (height - 184));
+    const cols = count <= 4 ? 2 : 3;
+    const rows = Math.ceil(count / cols);
+    const availTop = top + 40;
+    const availH = bottom - 8 - availTop;
+    const cellW = (width - 24) / cols;
+    const cellH = availH / rows;
+    const s = clamp(Math.min(cellW * 0.30, cellH * 0.30), 18, 36);
+    const cells = [];
+    for (let i = 0; i < count; i += 1) {
+      const col = i % cols; const row = Math.floor(i / cols);
+      const rowCount = Math.min(cols, count - row * cols);
+      const rowW = rowCount * cellW;
+      const x = (width - rowW) / 2 + col * cellW + cellW / 2;
+      const y = availTop + row * cellH + cellH / 2 - 8;
+      cells.push({ x, y });
+    }
+    return { top, bottom, cols, rows, cellW, cellH, s, cells, cx: width / 2 };
+  }
+
+  // How much a hole rumbles (telegraph) before its mole pops up. Ramps
+  // 0.5->1.0 as the pop approaches. The last 2 holes both rumble at full
+  // strength (막판 긴장).
+  function rumbleAmount(item, t, remaining) {
+    if (t >= item.popTime) return 0;
+    if (remaining === 2) return 1;
+    const tele = item.telegraphDuration || 1;
+    const since = item.popTime - t;
+    if (since > tele) return 0;
+    const phase = 1 - since / tele;
+    return 0.5 + 0.5 * phase * phase;
+  }
+
+  function drawStamp(ctx, x, y, scale = 1) {
+    ctx.save();
+    ctx.translate(x, y); ctx.scale(scale, scale); ctx.rotate(-0.12);
+    ctx.fillStyle = '#e63946'; ctx.strokeStyle = '#e63946'; ctx.lineWidth = 3;
+    ctx.font = '1000 26px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.strokeRect(-58, -18, 116, 36); ctx.fillText('물주', 0, 1);
+    ctx.restore();
+  }
+
+  // A coffee bean: a brown oval with a center crease. Golden when
+  // `golden` (a gold oval with a shine + sparkles).
+  function drawBean(ctx, x, y, s, golden, glint) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = golden ? '#f4c542' : '#6b4423';
+    ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1.5, s * 0.06);
+    ctx.beginPath(); ctx.ellipse(0, 0, s * 0.34, s * 0.5, 0.15, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    // The center crease.
+    ctx.strokeStyle = golden ? '#b8860b' : '#3a2415'; ctx.lineWidth = Math.max(1.2, s * 0.05); ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-s * 0.05, -s * 0.38); ctx.quadraticCurveTo(s * 0.12, 0, -s * 0.05, s * 0.38); ctx.stroke();
+    // Shine.
+    ctx.fillStyle = 'rgba(255,255,255,.55)';
+    ctx.beginPath(); ctx.ellipse(-s * 0.12, -s * 0.2, s * 0.08, s * 0.16, -0.3, 0, Math.PI * 2); ctx.fill();
+    // The golden glint: sparkles around the bean (for the fake-out peek
+    // and the real golden bean).
+    if (glint) {
+      ctx.fillStyle = '#fff';
+      [[-s * 0.42, -s * 0.4], [s * 0.42, -s * 0.34], [s * 0.48, s * 0.28], [-s * 0.46, s * 0.34]].forEach(([sx, sy]) => {
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - s * 0.12); ctx.lineTo(sx + s * 0.04, sy - s * 0.04);
+        ctx.lineTo(sx + s * 0.12, sy); ctx.lineTo(sx + s * 0.04, sy + s * 0.04);
+        ctx.lineTo(sx, sy + s * 0.12); ctx.lineTo(sx - s * 0.04, sy + s * 0.04);
+        ctx.lineTo(sx - s * 0.12, sy); ctx.lineTo(sx - s * 0.04, sy - s * 0.04);
+        ctx.closePath(); ctx.fill();
+      });
+    }
+    ctx.restore();
+  }
+
+  // A cute mole (no name sign — the sign is drawn separately in the
+  // scene, outside the clip). `amount` (0-1) is how far it has risen
+  // out of its hole; `face` is 'calm' | 'sheepish' | 'proud'; `golden`
+  // draws the golden bean; `glint` adds sparkles.
+  function drawMoleBody(ctx, x, my, s, opts) {
+    const o = opts || {};
+    const face = o.face || 'calm';
+    ctx.save();
+    if (o.dimmed) ctx.globalAlpha = 0.45;
+    // Body: a round mole.
+    ctx.fillStyle = '#7a5230'; ctx.strokeStyle = ink; ctx.lineWidth = Math.max(2, s * 0.08);
+    ctx.beginPath(); ctx.ellipse(x, my, s * 0.75, s * 0.72, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    // Belly (a lighter patch).
+    ctx.fillStyle = '#a67c52';
+    ctx.beginPath(); ctx.ellipse(x, my + s * 0.28, s * 0.42, s * 0.32, 0, 0, Math.PI * 2); ctx.fill();
+    // Face: small eyes, a pink nose, buck teeth, a smile (or a sheepish
+    // flat mouth). The payer is proud (a big smile) but nervous (a sweat
+    // drop) — happy about the golden bean, nervous about paying.
+    ctx.fillStyle = ink;
+    ctx.beginPath(); ctx.arc(x - s * 0.24, my - s * 0.12, s * 0.07, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(x + s * 0.24, my - s * 0.12, s * 0.07, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.arc(x - s * 0.22, my - s * 0.14, s * 0.025, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(x + s * 0.26, my - s * 0.14, s * 0.025, 0, Math.PI * 2); ctx.fill();
+    // Pink nose.
+    ctx.fillStyle = '#ff8fa3';
+    ctx.beginPath(); ctx.ellipse(x, my + s * 0.02, s * 0.13, s * 0.09, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = ink; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.ellipse(x, my + s * 0.02, s * 0.13, s * 0.09, 0, 0, Math.PI * 2); ctx.stroke();
+    // Buck teeth (two small white rectangles under the nose).
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = ink; ctx.lineWidth = 1;
+    roundedRect(ctx, x - s * 0.11, my + s * 0.1, s * 0.1, s * 0.14, 2); ctx.fill(); ctx.stroke();
+    roundedRect(ctx, x + s * 0.01, my + s * 0.1, s * 0.1, s * 0.14, 2); ctx.fill(); ctx.stroke();
+    // Mouth: a smile (calm), a flat sheepish line (sheepish), a big smile
+    // (proud). The payer also gets a sweat drop (nervous).
+    ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1.4, s * 0.055); ctx.lineCap = 'round';
+    if (face === 'sheepish') {
+      ctx.beginPath(); ctx.moveTo(x - s * 0.14, my + s * 0.3); ctx.lineTo(x + s * 0.14, my + s * 0.3); ctx.stroke();
+    } else if (face === 'proud') {
+      ctx.beginPath(); ctx.arc(x, my + s * 0.2, s * 0.16, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+    } else {
+      ctx.beginPath(); ctx.arc(x, my + s * 0.22, s * 0.12, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+    }
+    if (face === 'proud') {
+      ctx.fillStyle = '#62b6ff'; ctx.strokeStyle = ink; ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x + s * 0.52, my - s * 0.42);
+      ctx.quadraticCurveTo(x + s * 0.64, my - s * 0.2, x + s * 0.52, my - s * 0.12);
+      ctx.quadraticCurveTo(x + s * 0.4, my - s * 0.2, x + s * 0.52, my - s * 0.42);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+    // Paws holding the bean (in front of the body).
+    ctx.fillStyle = '#7a5230'; ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1.5, s * 0.06);
+    ctx.beginPath(); ctx.arc(x - s * 0.34, my + s * 0.32, s * 0.13, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x + s * 0.34, my + s * 0.32, s * 0.13, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    // The bean, held up in front.
+    drawBean(ctx, x, my + s * 0.3, s, o.golden, o.glint);
+    ctx.restore();
+  }
+
+  // The name sign: a small wooden sign next to the hole.
+  function drawNameSign(ctx, x, y, s, name) {
+    const signW = Math.min(ctx.measureText(name).width + 14, 86);
+    ctx.fillStyle = '#d9a066'; ctx.strokeStyle = ink; ctx.lineWidth = 2;
+    roundedRect(ctx, x - signW / 2, y - 9, signW, 18, 5); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = ink; ctx.font = '1000 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(name, x, y + 0.5);
+  }
+
+  function createResultImageBlob(payload) {
+    return new Promise((resolve) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 720; canvas.height = 720;
+      const ctx = canvas.getContext('2d');
+      // Garden background.
+      const bg = ctx.createLinearGradient(0, 0, 0, 720);
+      bg.addColorStop(0, '#a8d8ff'); bg.addColorStop(0.5, '#cfeaff'); bg.addColorStop(0.5, '#8bc34a'); bg.addColorStop(1, '#7cb342');
+      ctx.fillStyle = bg; ctx.fillRect(0, 0, 720, 720);
+      // The dirt mound.
+      ctx.fillStyle = DIRT;
+      ctx.beginPath(); ctx.ellipse(360, 560, 300, 150, 0, Math.PI, 0); ctx.fill();
+      ctx.fillStyle = DIRT_DARK;
+      ctx.beginPath(); ctx.ellipse(360, 560, 300, 150, 0, 0, Math.PI); ctx.fill();
+      const title = payload && payload.game ? payload.game.title : '두더지 커피콩 찾기';
+      const payerName = payload && payload.payerName ? payload.payerName : '';
+      ctx.fillStyle = '#3b2416'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = '1000 44px system-ui, sans-serif';
+      ctx.fillText('오늘의 물주', 360, 84);
+      ctx.font = '1000 34px system-ui, sans-serif';
+      ctx.fillText(title, 360, 140);
+      // The payer mole, holding the golden bean.
+      drawMoleBody(ctx, 360, 420, 78, { face: 'proud', golden: true, glint: true });
+      drawNameSign(ctx, 360, 520, 78, payerName);
+      ctx.fillStyle = '#e63946'; ctx.font = '1000 34px system-ui, sans-serif';
+      ctx.fillText('황금콩의 주인!', 360, 580);
+      ctx.fillStyle = '#3b2416'; ctx.font = '1000 40px system-ui, sans-serif';
+      ctx.fillText(`${payerName} 물주!`, 360, 634);
+      const url = (typeof window !== 'undefined' && window.PayerQrData) ? window.PayerQrData.url : 'https://blog.naver.com/yeonwoomyung';
+      ctx.font = '1000 26px system-ui, sans-serif'; ctx.fillStyle = '#5b4636';
+      ctx.fillText(url, 360, 688);
+      canvas.toBlob((blob) => resolve(blob), 'image/png');
+    });
+  }
+
+  function create(canvas, options) {
+    const ctx = canvas.getContext('2d');
+    let raf = 0; let items = []; let startTime = 0; let finished = false; let raceStarted = false; let lastCountdownNumber = 0;
+    let nearMissItem = null; let nearMissStart = -1; let nearMissFired = false; let nearMissRevealed = false;
+
+    function resize() {
+      const rect = canvas.getBoundingClientRect(); const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.max(1, Math.round(rect.width * dpr));
+      canvas.height = Math.max(1, Math.round(rect.height * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function setup() {
+      const names = options.names;
+      const orderIndex = new Map(options.draw.order.map((name, i) => [name, i]));
+      const count = names.length;
+      // Pop times follow the locked draw order. The payer is the LAST rank
+      // (it pops up last, holding the golden bean) — so its popTime is
+      // the last pop time, not Infinity.
+      function popTimeForRank(rank) {
+        return count <= 2 ? 1.15 + rank * 3.55
+          : clamp(1.15 + (rank / (count - 1)) * 7.1, 1.0, 8.25);
+      }
+      items = names.map((name, i) => {
+        const rank = orderIndex.get(name) || 0;
+        const isPayer = name === options.draw.payer;
+        const popTime = popTimeForRank(rank);
+        // The telegraph is long enough to feel the stages (min 0.8s) and
+        // starts after the previous mole pops up.
+        const prevPopTime = rank === 0 ? 0 : popTimeForRank(rank - 1);
+        const telegraphDuration = clamp((popTime - prevPopTime) * (0.7 + Math.random() * 0.25), 0.8, 2.2);
+        return {
+          name, rank, isPayer, lane: i,
+          popTime,
+          phase: i * 1.73,
+          telegraphDuration,
+          popped: false,
+          popSoundPlayed: false,
+        };
+      });
+      // Highlight (반전) "황금콩인 줄 알았는데!": one mole peeks out (a
+      // partial pop-up) holding a bean that glints gold. The audience is
+      // sure it is the payer bean. Then the glint fades (a normal bean)
+      // and the mole ducks back down. The hero's real pop-up happens
+      // later. The payer CAN be the hero (it fakes the audience out
+      // early, then comes back last with the real golden bean).
+      nearMissStart = 1.0 + Math.random() * 3.0;
+      const nearCandidates = items.filter((item) => item.popTime >= nearMissStart + 2.5);
+      nearMissItem = nearCandidates.length
+        ? nearCandidates[Math.floor(Math.random() * nearCandidates.length)]
+        : null;
+      nearMissFired = false; nearMissRevealed = false;
+      resize(); drawScene(0);
+    }
+
+    function drawGarden(width, height, t, L) {
+      // Sky.
+      const bg = ctx.createLinearGradient(0, 0, 0, height);
+      bg.addColorStop(0, '#a8d8ff'); bg.addColorStop(0.45, '#cfeaff'); bg.addColorStop(0.45, '#8bc34a'); bg.addColorStop(1, '#7cb342');
+      ctx.fillStyle = bg; ctx.fillRect(0, 0, width, height);
+      // Sun.
+      ctx.fillStyle = '#ffd166';
+      ctx.beginPath(); ctx.arc(width - 52, 52, 26, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(255,209,102,.35)';
+      ctx.beginPath(); ctx.arc(width - 52, 52, 36, 0, Math.PI * 2); ctx.fill();
+      // Clouds.
+      ctx.fillStyle = 'rgba(255,255,255,.85)';
+      [[70, 60], [240, 40], [330, 80]].forEach(([cx, cy]) => {
+        ctx.beginPath(); ctx.ellipse(cx, cy, 42, 15, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(cx + 24, cy + 4, 30, 11, 0, 0, Math.PI * 2); ctx.fill();
+      });
+      // The dirt mound (a big rounded mound the holes sit on).
+      const moundTop = L.top + 30;
+      const moundBottom = L.bottom + 10;
+      ctx.fillStyle = DIRT;
+      ctx.beginPath();
+      ctx.moveTo(8, moundBottom);
+      ctx.quadraticCurveTo(8, moundTop, width / 2, moundTop);
+      ctx.quadraticCurveTo(width - 8, moundTop, width - 8, moundBottom);
+      ctx.closePath(); ctx.fill();
+      // A few grass tufts on the mound.
+      ctx.strokeStyle = '#5a8f3c'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+      for (let i = 0; i < 8; i += 1) {
+        const gx = 24 + i * ((width - 48) / 7);
+        const gy = moundTop + 6 + (i % 2) * 4;
+        ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(gx - 4, gy - 10); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(gx + 3, gy); ctx.lineTo(gx + 6, gy - 9); ctx.stroke();
+      }
+    }
+
+    function drawScene(t) {
+      const width = canvas.clientWidth; const height = canvas.clientHeight;
+      const L = layout(width, height, options.bottomLimit, items.length);
+      drawGarden(width, height, t, L);
+      const remaining = items.filter((item) => t < item.popTime).length;
+      // Remaining counter pill.
+      ctx.fillStyle = 'rgba(255,253,244,.96)'; ctx.strokeStyle = ink; ctx.lineWidth = 2.5;
+      roundedRect(ctx, width - 132, L.top + 4, 118, 32, 16); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = ink; ctx.font = '1000 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(`남은 구멍 ${remaining}`, width - 73, L.top + 20);
+      // Near-miss (반전) phases: peek (0-1.0s: the hero peeks out with a
+      // glinting bean, the others freeze and dim, a banner) then reveal
+      // (1.0-1.8s: the glint fades, the mole looks sheepish and ducks
+      // back down).
+      const nearElapsed = nearMissItem && !nearMissItem.popped ? t - nearMissStart : -1;
+      const nearPeeking = nearElapsed >= 0 && nearElapsed < NEAR_BUILD;
+      const nearRevealing = nearElapsed >= NEAR_BUILD && nearElapsed < NEAR_BUILD + NEAR_REVEAL;
+      const nearActive = nearPeeking || nearRevealing;
+      if (nearPeeking && !nearMissFired) {
+        nearMissFired = true;
+        if (options.onTeeter) options.onTeeter(nearMissItem);
+        if (options.onSparkle) options.onSparkle(nearMissItem);
+      }
+      if (nearRevealing && !nearMissRevealed) {
+        nearMissRevealed = true;
+        if (options.onFake) options.onFake(nearMissItem);
+      }
+      // During the peek the other holes' rumble freezes (at the near-miss
+      // start) and the other moles dim. During the reveal they resume.
+      const frozenT = nearPeeking ? nearMissStart : t;
+      if (nearPeeking) {
+        ctx.fillStyle = 'rgba(255,253,244,.96)'; ctx.strokeStyle = ink; ctx.lineWidth = 2.5;
+        roundedRect(ctx, L.cx - 62, L.top + 40, 124, 30, 15); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#e63946'; ctx.font = '1000 15px system-ui, sans-serif';
+        ctx.fillText('⚡ 황금콩?!', L.cx, L.top + 55);
+      } else if (nearRevealing) {
+        ctx.fillStyle = 'rgba(255,253,244,.96)'; ctx.strokeStyle = ink; ctx.lineWidth = 2.5;
+        roundedRect(ctx, L.cx - 68, L.top + 40, 136, 30, 15); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#2a9d8f'; ctx.font = '1000 15px system-ui, sans-serif';
+        ctx.fillText('아, 그냥 콩이었네', L.cx, L.top + 55);
+      }
+      // Holes and moles are drawn in lane order (the input order, never
+      // the rank — the position must not reveal the pop order).
+      items.forEach((item) => {
+        const cell = L.cells[item.lane];
+        const s = L.s;
+        // The hole (a dark ellipse). It rumbles before its mole pops up
+        // (the telegraph); the rumble freezes during the peek for the
+        // other holes.
+        const rumbleT = (item !== nearMissItem && nearPeeking) ? frozenT : t;
+        const rumble = rumbleAmount(item, rumbleT, remaining);
+        const shakeX = rumble > 0 ? Math.sin(rumbleT * 22 + item.phase) * s * 0.06 * rumble : 0;
+        const shakeY = rumble > 0 ? Math.cos(rumbleT * 19 + item.phase) * s * 0.04 * rumble : 0;
+        ctx.fillStyle = HOLE;
+        ctx.beginPath(); ctx.ellipse(cell.x + shakeX, cell.y + shakeY, s * 0.95, s * 0.3, 0, 0, Math.PI * 2); ctx.fill();
+        // Dirt particles when the hole rumbles (the telegraph).
+        if (rumble > 0) {
+          ctx.fillStyle = DIRT_DARK;
+          for (let i = 0; i < 5; i += 1) {
+            const ang = item.phase + i * 1.3 + rumbleT * 3;
+            ctx.beginPath();
+            ctx.arc(cell.x + Math.cos(ang) * s * (0.7 + rumble * 0.3), cell.y - s * 0.2 - Math.sin(ang) * s * 0.2, s * 0.06, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        // The mole: it pops up over ~0.3s once its popTime arrives and
+        // stays up. The pop sound fires once.
+        let popAmount = 0;
+        if (t >= item.popTime) {
+          popAmount = clamp((t - item.popTime) / 0.3, 0, 1);
+          if (!item.popSoundPlayed) {
+            item.popSoundPlayed = true;
+            if (options.onMolePop) options.onMolePop(item);
+          }
+          if (!item.popped) item.popped = true;
+        }
+        // The near-miss hero peeks out (a partial pop-up) during the
+        // peek, then ducks back down during the reveal. Its real pop-up
+        // happens later.
+        let peekAmount = 0; let heroFace = null; let heroGlint = false;
+        if (item === nearMissItem && nearActive) {
+          if (nearPeeking) {
+            peekAmount = clamp(nearElapsed / NEAR_BUILD, 0, 1);
+            heroFace = 'calm'; heroGlint = true;
+          } else {
+            peekAmount = 1 - clamp((nearElapsed - NEAR_BUILD) / NEAR_REVEAL, 0, 1);
+            heroFace = 'sheepish'; heroGlint = false;
+          }
+        }
+        const amount = Math.max(popAmount, peekAmount * 0.85);
+        // The payer (the last mole) holds the golden bean and looks proud
+        // but nervous (a big smile + a sweat drop).
+        const isPayer = item.isPayer && t >= item.popTime;
+        const face = isPayer ? 'proud' : heroFace || 'calm';
+        // The mole rises out of its hole, clipped at the dirt line so it
+        // looks like it emerges from the ground. The dirt lip is drawn
+        // after it (in front), covering the clip boundary.
+        const my = cell.y + s * 0.8 - amount * s * 1.35;
+        if (amount > 0) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(cell.x - s * 1.2, 0, s * 2.4, cell.y + s * 0.05);
+          ctx.clip();
+          drawMoleBody(ctx, cell.x + shakeX, my + shakeY, s, {
+            face,
+            golden: isPayer,
+            glint: isPayer || heroGlint,
+            dimmed: Boolean(nearPeeking && item !== nearMissItem),
+          });
+          ctx.restore();
+        }
+        // The dirt lip in front of the hole (covers the clip boundary and
+        // the mole's lower body).
+        ctx.fillStyle = DIRT;
+        ctx.beginPath(); ctx.ellipse(cell.x + shakeX, cell.y + shakeY + s * 0.05, s * 0.95, s * 0.25, 0, 0, Math.PI); ctx.fill();
+        // The name sign next to the hole.
+        drawNameSign(ctx, cell.x + shakeX, cell.y + shakeY + s * 0.62, s, item.name);
+      });
+      // The payer's moment: when the last mole pops up with the golden
+      // bean, a "물주" stamp appears below it.
+      if (finished) {
+        const payer = items.find((item) => item.isPayer);
+        if (payer) {
+          const cell = L.cells[payer.lane];
+          drawStamp(ctx, clamp(cell.x, 70, width - 70), cell.y + L.s * 2.6, 1.0);
+        }
+      }
+    }
+
+    function drawCountdown(elapsed) {
+      const width = canvas.clientWidth; const height = canvas.clientHeight;
+      drawScene(0);
+      const n = 3 - Math.floor(elapsed);
+      if (n !== lastCountdownNumber) {
+        lastCountdownNumber = n;
+        if (options.onCountdown) options.onCountdown(n);
+      }
+      if (n > 0) {
+        ctx.fillStyle = 'rgba(59,36,22,.55)'; ctx.fillRect(0, 0, width, height);
+        ctx.fillStyle = '#fff'; ctx.font = '1000 92px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(String(n), width / 2, height / 2 - 30);
+        ctx.font = '1000 22px system-ui, sans-serif';
+        ctx.fillText('두더지 준비!', width / 2, height / 2 + 50);
+      }
+    }
+
+    function frame(now) {
+      const elapsed = (now - startTime) / 1000;
+      if (elapsed < 3) { drawCountdown(elapsed); raf = requestAnimationFrame(frame); return; }
+      const t = elapsed - 3;
+      if (!raceStarted) { raceStarted = true; if (options.onRaceStart) options.onRaceStart(); }
+      drawScene(t);
+      if (t < maxTime + 0.6) raf = requestAnimationFrame(frame);
+      else { finished = true; drawScene(maxTime + 0.6); if (options.onFinish) options.onFinish(); }
+    }
+
+    function start() {
+      cancelAnimationFrame(raf);
+      finished = false; raceStarted = false; lastCountdownNumber = 0;
+      setup();
+      startTime = performance.now();
+      raf = requestAnimationFrame(frame);
+    }
+    function onResize() { resize(); drawScene(0); }
+    function stop() { cancelAnimationFrame(raf); window.removeEventListener('resize', onResize); }
+    window.addEventListener('resize', onResize);
+    setup();
+    // _items is a test hook (the app only uses start/stop).
+    return { start, stop, get _items() { return items; } };
+  }
+
+  return { create, createResultImageBlob, _test: { layout, rumbleAmount, drawMoleBody, drawBean } };
+})();
+
+</script>
+  <script>
 window.TodayPayerGames = [
   {
     id: 'day001-slime-coffee-race',
@@ -4132,6 +4623,17 @@ window.TodayPayerGames = [
     ruleLabel: '마지막까지 안 터진 풍선이 물주입니다.',
     create(canvas, options) { return window.BalloonGame.create(canvas, options); },
     createResultImageBlob(payload) { return window.BalloonGame.createResultImageBlob(payload); },
+  },
+  {
+    id: 'day007-mole-coffee-bean',
+    day: 7,
+    title: '두더지 커피콩 찾기',
+    credit: '♪ BGM: Merry Go · Kevin MacLeod · CC BY',
+    bgmFile: 'audio/merry-go.mp3',
+    rule: 'last',
+    ruleLabel: '황금콩을 든 두더지가 물주입니다.',
+    create(canvas, options) { return window.MoleGame.create(canvas, options); },
+    createResultImageBlob(payload) { return window.MoleGame.createResultImageBlob(payload); },
   },
 ];
 
@@ -4408,6 +4910,44 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMCAIA
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.6);
     osc.connect(gain).connect(ctx.destination);
     osc.start(now); osc.stop(now + 0.62);
+  }
+
+  // The mole pop-up: a quick "boing" ("뾰족!") — a sine that jumps up
+  // and falls back, like a spring.
+  function playMolePopSound() {
+    const ctx = ensureAudio();
+    if (!ctx || !soundOn) return;
+    const now = ctx.currentTime + 0.01;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(180, now);
+    osc.frequency.exponentialRampToValueAtTime(520, now + 0.07);
+    osc.frequency.exponentialRampToValueAtTime(300, now + 0.18);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.16, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now); osc.stop(now + 0.24);
+  }
+
+  // The golden glint: a shimmering sparkle (a quick rising arpeggio).
+  function playSparkleSound() {
+    const ctx = ensureAudio();
+    if (!ctx || !soundOn) return;
+    const now = ctx.currentTime + 0.01;
+    [880, 1108, 1318, 1760].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      const t0 = now + i * 0.05;
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.exponentialRampToValueAtTime(0.09, t0 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.22);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t0); osc.stop(t0 + 0.25);
+    });
   }
 
   // Octopus arm stretch: rising glissando + airy whoosh ("쭈욱").
@@ -4791,6 +5331,8 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMCAIA
       onBalloonPop: playBalloonPopSound,
       onCreak: playCreakSound,
       onSigh: playSighSound,
+      onMolePop: playMolePopSound,
+      onSparkle: playSparkleSound,
       onRaceStart: () => {
         raceStarted = true;
         els.statusText.textContent = `게임 중입니다.\n${game.ruleLabel}`;
