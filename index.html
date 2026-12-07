@@ -3516,11 +3516,21 @@ window.BalloonGame = (() => {
     const b = Math.round(lerp(c & 255, 60, t * 0.85));
     return `rgb(${r},${g},${b})`;
   }
-  // The face for a given swell (0 = calm, 1 = about to pop).
+  // The face for a given swell (0 = calm, 1 = about to pop). Four stages
+  // so the change is felt gradually: calm -> uneasy -> nervous -> panic.
+  // The swell starts at 0.5 when the telegraph begins, so the balloon is
+  // never 'calm' while it is swelling.
   function faceFor(swell) {
-    if (swell <= 0) return 'calm';
-    if (swell < 0.55) return 'nervous';
+    if (swell < 0.5) return 'calm';
+    if (swell < 0.65) return 'uneasy';
+    if (swell < 0.85) return 'nervous';
     return 'panic';
+  }
+  // The "울그락불그락" flicker: an irregular throb (two combined sine
+  // waves, so it is uneven rather than a clean pulse) in 0..1. Used for
+  // the red flush and the scale throb when a balloon is highly swollen.
+  function flickerAt(t) {
+    return 0.5 + 0.5 * (0.7 * Math.sin(t * 14) + 0.3 * Math.sin(t * 29));
   }
 
   // Grid layout: 2 cols for <=4 players, 3 cols above. Returns the cell
@@ -3574,13 +3584,14 @@ window.BalloonGame = (() => {
 
   // A cute balloon: a round body with a shine, a face that changes with
   // its state, a knot, and a wavy string with a name tag. `swell` scales
-  // the body (telegraph); `flush` (0-1) blends the body toward red;
-  // `face` is 'calm' | 'nervous' | 'panic' | 'relieved' | 'happy';
-  // `wobble` is a sideways sway in pixels.
+  // the body (telegraph); `throb` is a small scale oscillation (the
+  // "울그락불그락" throb when highly swollen); `flush` (0-1) blends the
+  // body toward red; `face` is 'calm' | 'uneasy' | 'nervous' | 'panic' |
+  // 'relieved' | 'happy'; `wobble` is a sideways sway in pixels.
   function drawBalloon(ctx, x, y, s, color, name, opts) {
     const o = opts || {};
     const swell = o.swell || 0;
-    const scale = 1 + swell * 0.45;
+    const scale = 1 + swell * 0.45 + (o.throb || 0);
     const wob = o.wobble || 0;
     const face = o.face || 'calm';
     const flush = o.flush || 0;
@@ -3611,9 +3622,11 @@ window.BalloonGame = (() => {
     ctx.fillStyle = 'rgba(255,255,255,.5)';
     ctx.beginPath(); ctx.ellipse(-s * 0.38, -s * 0.45, s * 0.22, s * 0.34, -0.4, 0, Math.PI * 2); ctx.fill();
     // Face. The eyes and mouth change with the state: calm (a smile),
-    // nervous (wide eyes, a flat mouth), panic (very wide eyes, an "o"
-    // mouth, a sweat drop), relieved (closed happy eyes, a soft smile),
-    // happy (closed happy eyes, a big smile — the payer).
+    // uneasy (a tighter, smaller smile), nervous (wide eyes, a flat
+    // mouth), panic (very wide eyes, an "o" mouth, a sweat drop),
+    // relieved (closed happy eyes, a soft smile), happy (closed happy
+    // eyes, a big smile — the payer). The eyes grow continuously with
+    // the swell, so the change is gradual even inside one face state.
     if (face === 'relieved' || face === 'happy') {
       // Closed happy eyes: two upward arcs ("^^").
       ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1.6, s * 0.06); ctx.lineCap = 'round';
@@ -3622,20 +3635,23 @@ window.BalloonGame = (() => {
       // A soft (relieved) or big (happy) smile.
       ctx.beginPath(); ctx.arc(0, s * 0.08, face === 'happy' ? s * 0.18 : s * 0.14, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
     } else {
-      const eyeR = face === 'panic' ? s * 0.16 : face === 'nervous' ? s * 0.14 : s * 0.12;
+      const eyeR = s * lerp(0.12, 0.16, clamp(swell, 0, 1));
       ctx.fillStyle = ink;
       ctx.beginPath(); ctx.arc(-s * 0.28, -s * 0.12, eyeR, 0, Math.PI * 2); ctx.fill();
       ctx.beginPath(); ctx.arc(s * 0.28, -s * 0.12, eyeR, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#fff';
       ctx.beginPath(); ctx.arc(-s * 0.25, -s * 0.17, s * 0.045, 0, Math.PI * 2); ctx.fill();
       ctx.beginPath(); ctx.arc(s * 0.31, -s * 0.17, s * 0.045, 0, Math.PI * 2); ctx.fill();
-      // Mouth: a smile (calm), a flat line (nervous), an "o" (panic).
+      // Mouth: a smile (calm), a tighter smile (uneasy), a flat line
+      // (nervous), an "o" (panic).
       ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1.4, s * 0.055); ctx.lineCap = 'round';
       if (face === 'panic') {
         ctx.fillStyle = ink;
         ctx.beginPath(); ctx.arc(0, s * 0.18, s * 0.1, 0, Math.PI * 2); ctx.fill();
       } else if (face === 'nervous') {
         ctx.beginPath(); ctx.moveTo(-s * 0.12, s * 0.16); ctx.lineTo(s * 0.12, s * 0.16); ctx.stroke();
+      } else if (face === 'uneasy') {
+        ctx.beginPath(); ctx.arc(0, s * 0.12, s * 0.1, 0.2 * Math.PI, 0.8 * Math.PI); ctx.stroke();
       } else {
         ctx.beginPath(); ctx.arc(0, s * 0.1, s * 0.14, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
       }
@@ -3760,20 +3776,28 @@ window.BalloonGame = (() => {
       const names = options.names;
       const orderIndex = new Map(options.draw.order.map((name, i) => [name, i]));
       const count = names.length;
+      // Pop times follow the locked draw order. The payer never pops.
+      function popTimeForRank(rank) {
+        return count <= 2 ? 1.15 + rank * 3.55
+          : clamp(1.15 + (rank / (count - 2)) * 7.1, 1.0, 8.45);
+      }
       items = names.map((name, i) => {
         const rank = orderIndex.get(name) || 0;
         const isPayer = name === options.draw.payer;
-        // Pop times follow the locked draw order. The payer never pops.
-        const popTime = isPayer ? Infinity
-          : count <= 2 ? 1.15 + rank * 3.55
-          : clamp(1.15 + (rank / (count - 2)) * 7.1, 1.0, 8.45);
+        const popTime = isPayer ? Infinity : popTimeForRank(rank);
+        // The telegraph is long enough to feel the stages (min 0.8s) and
+        // starts after the previous balloon pops, so the buildup is
+        // gradual and the stages are perceptible. The payer never pops,
+        // so its telegraph is unused.
+        const prevPopTime = rank === 0 ? 0 : popTimeForRank(rank - 1);
+        const telegraphDuration = isPayer ? 1.0
+          : clamp((popTime - prevPopTime) * (0.7 + Math.random() * 0.25), 0.8, 2.2);
         return {
           name, rank, isPayer, lane: i,
           popTime,
           color: BALLOON_COLORS[i % BALLOON_COLORS.length],
           phase: i * 1.73,
-          // Variable telegraph: each balloon wobbles 0.5-1.8s before its pop.
-          telegraphDuration: 0.5 + Math.random() * 1.3,
+          telegraphDuration,
           // Small fake wobbles before the pop (the payer gets 1-2).
           fakeWobbles: isPayer
             ? Array.from({ length: 1 + Math.floor(Math.random() * 2) }, () => ({
@@ -3916,13 +3940,24 @@ window.BalloonGame = (() => {
           }
         }
         const totalSwell = Math.max(swell, fakeSwell, heroSwell);
-        // The face follows the swell (calm -> nervous -> panic), except
-        // the near-miss hero (panic, then relieved) and the payer (happy).
+        // The face follows the swell (calm -> uneasy -> nervous -> panic),
+        // except the near-miss hero (panic, then relieved) and the payer
+        // (happy).
         const isPayer = item.isPayer && remaining === 1;
         const face = isPayer ? 'happy'
           : heroFace || faceFor(totalSwell);
-        // The color flushes red as the balloon swells.
-        const flush = heroFace === 'panic' ? 1 : totalSwell;
+        // The color flushes red as the balloon swells. When it is highly
+        // swollen (>= 0.8) the red does not sit still — it throbs
+        // irregularly ("울그락불그락"), flickering between a lighter and
+        // a deeper red, so the tension keeps building instead of the
+        // balloon just sitting red. The size throbs with the same flicker.
+        let flush = totalSwell;
+        let throb = 0;
+        if (totalSwell >= 0.8) {
+          const flick = flickerAt(t);
+          flush = totalSwell * (0.65 + 0.35 * flick);
+          throb = 0.02 * (0.7 * Math.sin(t * 14) + 0.3 * Math.sin(t * 29));
+        }
         // The wobble stops in the last 0.15s before the pop (the held
         // breath) and during the near-miss build-up the hero shakes hard.
         let wobble;
@@ -3934,7 +3969,7 @@ window.BalloonGame = (() => {
           wobble = Math.sin(t * 6 + item.phase) * s * 0.05 * totalSwell;
         }
         drawBalloon(ctx, cell.x + swayX, cell.y + bobY, s, item.color, item.name, {
-          swell: totalSwell, wobble, face, flush,
+          swell: totalSwell, wobble, face, flush, throb,
           crown: isPayer,
           dimmed: Boolean(nearBuilding && item !== nearMissItem),
         });
@@ -3996,7 +4031,7 @@ window.BalloonGame = (() => {
     return { start, stop, get _items() { return items; } };
   }
 
-  return { create, createResultImageBlob, _test: { layout, swellAmount, mixColor, faceFor } };
+  return { create, createResultImageBlob, _test: { layout, swellAmount, mixColor, faceFor, flickerAt } };
 })();
 
 </script>
