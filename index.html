@@ -3466,18 +3466,25 @@ window.CatGame = (() => {
 
 </script>
   <script>
-// Day006 Turtle Delivery Chaos — turtles race along a delivery road.
-// Each turtle carries a package; route events (shortcut / mud / bridge)
-// shape the pace. The last turtle to arrive is the payer, and its package
-// turns out to be the WRONG one (a fish, a boot, ...).
-// The shortcut is a genuine rank change (like the slime C decision): one
-// mid/back turtle (never the leader, never the payer) takes the shortcut
-// and really climbs in rank. No freeze — the other turtles just dim while
-// the hero zooms, so the badge order always matches the finish order.
+// Day006 Turtle Delivery Chaos (rework v2, 2026-12-07 Jay review).
+// Turtles race along a delivery road. Each turtle carries a package; the
+// last turtle to arrive is the payer, and its package turns out to be the
+// WRONG one. Three per-race surprises keep it tense:
+//  1. A shortcut DEVICE (jump pad / warp / tunnel, random per race) is
+//     installed on ONE lane only — a mid/back turtle (never the leader,
+//     never the payer) uses it and really climbs in rank (slime C pattern).
+//  2. Mud patches are per-lane and random (0-2 per lane, random spots), so
+//     every turtle's road is different. A turtle that hits mud stays muddy.
+//  3. The starting grid is a lottery: during the countdown the turtles'
+//     start offsets shuffle, and they lock at GO. Offsets are random and
+//     independent of rank, so they never reveal the finish order.
+// The wrong-package reveal is a big moment: the item pops out LARGE with a
+// big label and the payer's surprised face, and it stays through the result.
 window.TurtleGame = (() => {
   const ink = '#3b2416';
   const maxTime = 9.2;
-  const SHELL_COLORS = ['#7ed957', '#62b6ff', '#ff9fbe', '#b388ff', '#ffb74d', '#4dd0e1', '#f78fb3', '#9ccc65', '#64b5f6', '#ffd166', '#81c784', '#ff8a65'];
+  // Pastel shells (cute, soft) — the head stays a soft turtle green.
+  const SHELL_COLORS = ['#a8e6a1', '#a8d8ff', '#ffb3c6', '#c5b3ff', '#ffd9a0', '#8ae0d4', '#f7a8d8', '#b5e48c', '#90c2ff', '#ffe066', '#d8b4fe', '#ffb59e'];
   const WRONG_ITEMS = [
     { id: 'fish', label: '생선' },
     { id: 'boot', label: '부츠' },
@@ -3485,10 +3492,19 @@ window.TurtleGame = (() => {
     { id: 'melon', label: '수박' },
     { id: 'paper', label: '휴지' },
   ];
+  const DEVICE_TYPES = [
+    { id: 'jump', label: '점프대', banner: '⚡ 점프대!' },
+    { id: 'warp', label: '워프', banner: '⚡ 워프!' },
+    { id: 'tunnel', label: '땅굴', banner: '⚡ 땅굴!' },
+  ];
+  const DEVICE_START = 0.30;
+  const DEVICE_END = 0.42;
+  const MUD_PACE = 0.45;
+  const MUD_HALF = 0.025;
+  const MAX_START_OFFSET_PX = 26;
 
   function clamp(v, min, max) { return Math.min(max, Math.max(min, v)); }
   function lerp(a, b, t) { return a + (b - a) * t; }
-  function easeOut(t) { return 1 - Math.pow(1 - clamp(t, 0, 1), 3); }
   function roundedRect(ctx, x, y, w, h, r) {
     const rr = Math.min(r, w / 2, h / 2);
     ctx.beginPath();
@@ -3500,26 +3516,61 @@ window.TurtleGame = (() => {
     ctx.closePath();
   }
 
-  // Road segments by track position. Pace shapes the timing: the mud is
-  // slow, the bridge is careful, the shortcut (hero only) is fast.
-  // Total distance is 1 and total time is the locked finishTime.
-  const BOUNDS = [0, 0.30, 0.42, 0.55, 0.65, 0.80, 0.88, 1.0];
-  const ZONES = ['normal', 'shortcut', 'normal', 'mud', 'normal', 'bridge', 'normal'];
-  const PACES = [1.0, 3.0, 1.0, 0.45, 1.0, 0.8, 1.0];
-
-  function buildSegments(finishTime, isHero, shortcutPace) {
-    const heroPace = shortcutPace || 2.2;
-    const paces = PACES.map((pace, i) => (ZONES[i] === 'shortcut' ? (isHero ? heroPace : 1.0) : pace));
-    const raws = BOUNDS.slice(1).map((to, i) => (to - BOUNDS[i]) / paces[i]);
-    const sum = raws.reduce((a, b) => a + b, 0);
-    const segments = [];
-    let time = 0;
-    for (let i = 0; i < BOUNDS.length - 1; i += 1) {
-      const duration = finishTime * (raws[i] / sum);
-      segments.push({ start: time, end: time + duration, from: BOUNDS[i], to: BOUNDS[i + 1], zone: ZONES[i], pace: paces[i] });
-      time += duration;
+  // Random mud patches for one lane: 0-2 patches, at random spots that
+  // avoid the device interval and the very start/finish, and never overlap
+  // each other.
+  function genMudPatches() {
+    const count = Math.floor(Math.random() * 3);
+    const patches = [];
+    const ranges = [[0.12, 0.27], [0.48, 0.88]];
+    let guard = 0;
+    while (patches.length < count && guard < 20) {
+      guard += 1;
+      const [lo, hi] = ranges[Math.floor(Math.random() * ranges.length)];
+      const pos = lo + Math.random() * (hi - lo);
+      if (patches.some((p) => Math.abs(p - pos) < 0.12)) continue;
+      patches.push(pos);
     }
-    return segments;
+    return patches.sort((a, b) => a - b);
+  }
+
+  // Road segments for one turtle. The device interval is fast for the hero
+  // only; each mud patch is a slow interval. Everything else is normal.
+  // Total distance is 1 and total time is the locked finishTime.
+  function buildSegments(finishTime, opts) {
+    const isHero = Boolean(opts && opts.isHero);
+    const shortcutPace = (opts && opts.shortcutPace) || 1.5;
+    const mudPatches = (opts && opts.mudPatches) || [];
+    const points = new Set([0, 1, DEVICE_START, DEVICE_END]);
+    mudPatches.forEach((pos) => {
+      points.add(clamp(pos - MUD_HALF, 0.02, 0.98));
+      points.add(clamp(pos + MUD_HALF, 0.02, 0.98));
+    });
+    const sorted = [...points].sort((a, b) => a - b);
+    const segs = [];
+    for (let i = 0; i < sorted.length - 1; i += 1) {
+      const from = sorted[i]; const to = sorted[i + 1];
+      if (to - from < 0.001) continue;
+      const mid = (from + to) / 2;
+      let pace = 1.0; let zone = 'normal';
+      if (mid >= DEVICE_START && mid <= DEVICE_END) {
+        zone = 'device';
+        pace = isHero ? shortcutPace : 1.0;
+      } else if (mudPatches.some((pos) => Math.abs(mid - pos) < MUD_HALF + 0.005)) {
+        zone = 'mud';
+        pace = MUD_PACE;
+      }
+      segs.push({ from, to, pace, zone });
+    }
+    const raws = segs.map((s) => (s.to - s.from) / s.pace);
+    const sum = raws.reduce((a, b) => a + b, 0) || 1;
+    let time = 0;
+    segs.forEach((s, i) => {
+      const duration = finishTime * (raws[i] / sum);
+      s.start = time; s.end = time + duration; time += duration;
+    });
+    if (segs.length) segs[segs.length - 1].end = finishTime;
+    return segs;
   }
 
   function positionAt(racer, t) {
@@ -3538,17 +3589,17 @@ window.TurtleGame = (() => {
     return segment.zone;
   }
 
-  // Genuine rank change for the shortcut hero (slime C pattern, no freeze).
-  // At the end of the shortcut, count the turtles ahead of the hero; that
-  // is its new rank. Its finish time moves earlier and the turtles it passed
+  // Genuine rank change for the device hero (slime C pattern, no freeze).
+  // At the end of the device, count the turtles ahead of the hero; that is
+  // its new rank. Its finish time moves earlier and the turtles it passed
   // each drop one rank (label only — their finish times never move). The
   // payer is never the hero and never among the passed, so the payer is
   // always the last finisher.
   function applyRankChange(racers, count) {
     const hero = racers.find((racer) => racer.isHero);
     if (!hero) return { changed: false };
-    const shortcutSeg = hero.segments.find((segment) => segment.zone === 'shortcut');
-    if (!shortcutSeg) return { changed: false };
+    const deviceSeg = hero.segments.find((segment) => segment.zone === 'device');
+    if (!deviceSeg) return { changed: false };
     const finishTimes = racers.map((racer) => racer.finishTime);
     const firstFinish = Math.min(...finishTimes);
     const lastFinish = Math.max(...finishTimes);
@@ -3559,22 +3610,22 @@ window.TurtleGame = (() => {
     let newRank = 0;
     racers.forEach((racer) => {
       if (racer === hero) return;
-      if (positionAt(racer, shortcutSeg.end) > shortcutSeg.to) newRank += 1;
+      if (positionAt(racer, deviceSeg.end) > deviceSeg.to) newRank += 1;
     });
     let changed = false;
     let target = originalFinish;
     if (newRank < oldRank) {
       const tNew = finishTimeAt(newRank) - gap / 2;
-      if (tNew > shortcutSeg.end + 0.3 && tNew < originalFinish) {
+      if (tNew > deviceSeg.end + 0.3 && tNew < originalFinish) {
         target = tNew;
         changed = true;
       }
     }
-    const heroIdx = hero.segments.indexOf(shortcutSeg);
+    const heroIdx = hero.segments.indexOf(deviceSeg);
     const afterSegs = hero.segments.slice(heroIdx + 1);
     if (!afterSegs.length) return { changed: false, oldRank, newRank };
-    const scale = (target - shortcutSeg.end) / (originalFinish - shortcutSeg.end);
-    let time = shortcutSeg.end;
+    const scale = (target - deviceSeg.end) / (originalFinish - deviceSeg.end);
+    let time = deviceSeg.end;
     afterSegs.forEach((segment) => {
       const duration = (segment.end - segment.start) * scale;
       segment.start = time;
@@ -3606,18 +3657,6 @@ window.TurtleGame = (() => {
   }
 
   function roadX(L, p) { return L.startX + p * (L.finishX - L.startX); }
-  function zoneX(L, frac) { return roadX(L, frac); }
-
-  function drawNameLabel(ctx, x, y, name, maxX, highlight) {
-    ctx.font = '1000 12px system-ui, sans-serif';
-    const w = Math.min(ctx.measureText(name).width + 12, 84);
-    const lx = clamp(x - w / 2, 4, maxX - w - 4);
-    ctx.fillStyle = highlight ? '#ffe066' : 'rgba(255,253,244,.96)';
-    ctx.strokeStyle = ink; ctx.lineWidth = 2;
-    roundedRect(ctx, lx, y - 9, w, 18, 9); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = ink; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(name, lx + w / 2, y + 0.5);
-  }
 
   function drawStamp(ctx, x, y, scale = 1) {
     ctx.save();
@@ -3643,7 +3682,7 @@ window.TurtleGame = (() => {
     } else if (kind === 'duck') {
       ctx.fillStyle = '#ffd166';
       ctx.beginPath(); ctx.arc(0, r * 0.15, r * 0.75, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.beginPath(); ctx.arc(r * 0.35, -r * 0.55, r * 0.45, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(r * 0.35, -r * 0.55, r * 0.45, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.fillStyle = '#ff9f1c'; ctx.beginPath(); ctx.ellipse(r * 0.8, -r * 0.5, r * 0.25, r * 0.14, 0, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = ink; ctx.beginPath(); ctx.arc(r * 0.45, -r * 0.65, r * 0.09, 0, Math.PI * 2); ctx.fill();
     } else if (kind === 'melon') {
@@ -3661,30 +3700,33 @@ window.TurtleGame = (() => {
     ctx.restore();
   }
 
+  // Cute turtle: plump round pastel shell, a big round head with large
+  // sparkly eyes, a smile, blush cheeks, tiny stubby feet, and a small neat
+  // package with a ribbon. When surprised (wrong package) the eyes go wide,
+  // the mouth becomes a small "o", and a "?!" pops up.
   function drawTurtle(ctx, x, y, s, color, name, opts) {
     const o = opts || {};
     ctx.save();
     if (o.dimmed) ctx.globalAlpha = 0.5;
-    if (o.tilt) ctx.translate(x, y), ctx.rotate(o.tilt), ctx.translate(-x, -y);
+    if (o.alpha !== undefined) ctx.globalAlpha *= clamp(o.alpha, 0, 1);
+    if (o.tilt) { ctx.translate(x, y); ctx.rotate(o.tilt); ctx.translate(-x, -y); }
     // Shadow.
-    ctx.fillStyle = 'rgba(59,36,22,.18)';
-    ctx.beginPath(); ctx.ellipse(x, y + s * 0.85, s * 0.95, s * 0.22, 0, 0, Math.PI * 2); ctx.fill();
-    // Legs (walking).
-    const legSwing = o.walking ? Math.sin(o.walkPhase) * s * 0.14 : 0;
-    ctx.fillStyle = '#5aa843';
-    [[-0.55, 1], [0.55, -1], [-0.15, -1], [0.25, 1]].forEach(([dx, dir]) => {
-      ctx.beginPath(); ctx.ellipse(x + dx * s, y + s * 0.72 + legSwing * dir * 0.5, s * 0.16, s * 0.22, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(59,36,22,.16)';
+    ctx.beginPath(); ctx.ellipse(x, y + s * 0.88, s * 0.95, s * 0.2, 0, 0, Math.PI * 2); ctx.fill();
+    // Tiny stubby feet.
+    ctx.fillStyle = '#6fbf5a';
+    [-0.5, 0.5].forEach((dx) => {
+      ctx.beginPath(); ctx.ellipse(x + dx * s, y + s * 0.74, s * 0.14, s * 0.14, 0, 0, Math.PI * 2); ctx.fill();
     });
-    // Tail.
-    ctx.fillStyle = '#5aa843';
-    ctx.beginPath(); ctx.moveTo(x - s * 0.95, y + s * 0.1); ctx.lineTo(x - s * 1.25, y + s * 0.3); ctx.lineTo(x - s * 0.95, y + s * 0.45); ctx.closePath(); ctx.fill();
-    // Shell.
-    ctx.fillStyle = color; ctx.strokeStyle = ink; ctx.lineWidth = Math.max(2, s * 0.09);
-    ctx.beginPath(); ctx.ellipse(x, y, s, s * 0.72, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,.28)';
-    ctx.beginPath(); ctx.ellipse(x - s * 0.15, y - s * 0.2, s * 0.55, s * 0.36, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = 'rgba(59,36,22,.35)'; ctx.lineWidth = Math.max(1.2, s * 0.05);
-    ctx.beginPath(); ctx.arc(x, y, s * 0.42, 0, Math.PI * 2); ctx.stroke();
+    // Shell: a plump round dome.
+    ctx.fillStyle = color; ctx.strokeStyle = ink; ctx.lineWidth = Math.max(2, s * 0.08);
+    ctx.beginPath(); ctx.ellipse(x, y, s * 0.98, s * 0.74, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,.35)';
+    ctx.beginPath(); ctx.ellipse(x - s * 0.2, y - s * 0.24, s * 0.5, s * 0.3, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.55)';
+    [[-0.35, 0.05], [0.15, -0.2], [0.4, 0.15]].forEach(([dx, dy]) => {
+      ctx.beginPath(); ctx.arc(x + dx * s, y + dy * s, s * 0.07, 0, Math.PI * 2); ctx.fill();
+    });
     // Mud splats (stays dirty after the mud).
     if (o.muddy) {
       ctx.fillStyle = '#8a5a2b';
@@ -3692,21 +3734,42 @@ window.TurtleGame = (() => {
       ctx.beginPath(); ctx.arc(x + s * 0.25, y + s * 0.15, s * 0.11, 0, Math.PI * 2); ctx.fill();
       ctx.beginPath(); ctx.arc(x + s * 0.5, y - s * 0.4, s * 0.09, 0, Math.PI * 2); ctx.fill();
     }
-    // Head.
-    const hx = x + s * 0.95; const hy = y - s * 0.28;
-    ctx.fillStyle = '#8fd07a'; ctx.strokeStyle = ink; ctx.lineWidth = Math.max(2, s * 0.09);
-    ctx.beginPath(); ctx.arc(hx, hy, s * 0.38, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    // Head: big and round.
+    const hx = x + s * 0.92; const hy = y - s * 0.34;
+    ctx.fillStyle = '#a5dd8f'; ctx.strokeStyle = ink; ctx.lineWidth = Math.max(2, s * 0.08);
+    ctx.beginPath(); ctx.arc(hx, hy, s * 0.42, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    // Large sparkly eyes.
+    const eyeR = o.surprised ? s * 0.16 : s * 0.13;
     ctx.fillStyle = ink;
-    ctx.beginPath(); ctx.arc(hx + s * 0.14, hy - s * 0.06, s * 0.09, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1.4, s * 0.06); ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.arc(hx + s * 0.1, hy + s * 0.12, s * 0.14, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
-    // Package on the back with a shipping label (the name).
-    const pw = s * 1.0; const ph = s * 0.62;
-    const px = x - pw / 2; const py = y - s * 1.28;
-    ctx.fillStyle = '#d9a066'; ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1.8, s * 0.08);
+    ctx.beginPath(); ctx.arc(hx + s * 0.1, hy - s * 0.08, eyeR, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(hx + s * 0.32, hy - s * 0.08, eyeR, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.arc(hx + s * 0.13, hy - s * 0.12, s * 0.05, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(hx + s * 0.35, hy - s * 0.12, s * 0.05, 0, Math.PI * 2); ctx.fill();
+    // Blush cheeks.
+    ctx.fillStyle = 'rgba(255,120,150,.55)';
+    ctx.beginPath(); ctx.arc(hx - s * 0.05, hy + s * 0.12, s * 0.09, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(hx + s * 0.42, hy + s * 0.12, s * 0.09, 0, Math.PI * 2); ctx.fill();
+    // Mouth: a smile, or a small "o" when surprised.
+    ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1.4, s * 0.055); ctx.lineCap = 'round';
+    if (o.surprised) {
+      ctx.fillStyle = ink;
+      ctx.beginPath(); ctx.arc(hx + s * 0.2, hy + s * 0.16, s * 0.08, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#e63946'; ctx.font = `1000 ${Math.max(13, s * 0.55)}px system-ui, sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('?!', hx + s * 0.62, hy - s * 0.42);
+    } else {
+      ctx.beginPath(); ctx.arc(hx + s * 0.2, hy + s * 0.08, s * 0.13, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+    }
+    // Package on the back: small and neat, with a ribbon and bow.
+    const pw = s * 0.86; const ph = s * 0.52;
+    const px = x - pw / 2; const py = y - s * 1.22;
+    ctx.fillStyle = '#e8b06a'; ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1.8, s * 0.07);
     roundedRect(ctx, px, py, pw, ph, 3); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = 'rgba(59,36,22,.2)';
+    ctx.fillStyle = '#e63946';
     ctx.fillRect(px + pw / 2 - 2, py, 4, ph);
+    ctx.beginPath(); ctx.arc(px + pw / 2, py, s * 0.1, 0, Math.PI * 2); ctx.fill();
+    // Name label on the package.
     const labelW = Math.min(pw * 0.92, 64);
     const labelH = Math.max(11, s * 0.34);
     ctx.fillStyle = '#fffdf4';
@@ -3714,7 +3777,7 @@ window.TurtleGame = (() => {
     ctx.fillStyle = ink; ctx.font = `1000 ${Math.max(9, Math.min(13, s * 0.3))}px system-ui, sans-serif`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(name, x, py + ph / 2 + 0.5);
-    // Motion lines while zooming on the shortcut.
+    // Motion lines while zooming on the device.
     if (o.zooming) {
       ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
       for (let i = 0; i < 3; i += 1) {
@@ -3741,19 +3804,23 @@ window.TurtleGame = (() => {
       ctx.fillText('오늘의 물주', 360, 84);
       ctx.font = '1000 34px system-ui, sans-serif';
       ctx.fillText(title, 360, 140);
-      // Road scene: the payer turtle with the wrong package.
+      // Road scene: the payer turtle, surprised, with the wrong item BIG.
       ctx.fillStyle = '#c98f4e'; ctx.strokeStyle = ink; ctx.lineWidth = 4;
-      roundedRect(ctx, 60, 240, 600, 240, 28); ctx.fill(); ctx.stroke();
+      roundedRect(ctx, 60, 300, 600, 200, 28); ctx.fill(); ctx.stroke();
       ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = 3; ctx.setLineDash([18, 14]);
-      ctx.beginPath(); ctx.moveTo(80, 360); ctx.lineTo(640, 360); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(80, 400); ctx.lineTo(640, 400); ctx.stroke();
       ctx.setLineDash([]);
-      drawTurtle(ctx, 330, 350, 64, '#7ed957', payerName, { walking: false });
-      // The wrong item popping out of the package.
-      drawWrongItem(ctx, 330, 218, 34, wrong.id);
+      drawTurtle(ctx, 330, 410, 62, '#a8e6a1', payerName, { walking: false, surprised: true });
+      // The wrong item, big, in a burst badge above the turtle.
+      ctx.fillStyle = 'rgba(255,253,244,.96)'; ctx.strokeStyle = ink; ctx.lineWidth = 3;
+      roundedRect(ctx, 230, 168, 260, 130, 20); ctx.fill(); ctx.stroke();
+      drawWrongItem(ctx, 360, 218, 34, wrong.id);
+      ctx.fillStyle = '#e63946'; ctx.font = '1000 30px system-ui, sans-serif';
+      ctx.fillText(`${wrong.label}?!`, 360, 272);
       ctx.fillStyle = '#e63946'; ctx.font = '1000 34px system-ui, sans-serif';
-      ctx.fillText('엉뚱한 택배!', 360, 520);
+      ctx.fillText('엉뚱한 택배!', 360, 548);
       ctx.fillStyle = '#3b2416'; ctx.font = '1000 40px system-ui, sans-serif';
-      ctx.fillText(`${payerName} 물주!`, 360, 580);
+      ctx.fillText(`${payerName} 물주!`, 360, 606);
       const url = (typeof window !== 'undefined' && window.PayerQrData) ? window.PayerQrData.url : 'https://blog.naver.com/yeonwoomyung';
       ctx.font = '1000 26px system-ui, sans-serif'; ctx.fillStyle = '#5b4636';
       ctx.fillText(url, 360, 668);
@@ -3764,7 +3831,8 @@ window.TurtleGame = (() => {
   function create(canvas, options) {
     const ctx = canvas.getContext('2d');
     let raf = 0; let items = []; let startTime = 0; let finished = false; let raceStarted = false; let lastCountdownNumber = 0;
-    let heroItem = null; let shortcutFired = false; let wrongRevealedAt = null;
+    let heroItem = null; let deviceType = DEVICE_TYPES[0]; let deviceFired = false; let wrongRevealedAt = null;
+    let lastPlacementReroll = -1;
 
     function resize() {
       const rect = canvas.getBoundingClientRect(); const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -3779,8 +3847,8 @@ window.TurtleGame = (() => {
       const count = names.length;
       const finishWindow = count <= 1 ? 0 : clamp(0.55 * (count - 1), 1.4, 3.0);
       const firstFinish = 9.2 - finishWindow;
-      // Shortcut hero: a mid/back turtle, never the leader (rank 0) and
-      // never the payer (last rank). At 2 players there is no hero.
+      // Device hero: a mid/back turtle, never the leader (rank 0) and never
+      // the payer (last rank). At 2 players there is no hero and no device.
       const heroRank = (() => {
         const candidates = names.map((_, i) => i).filter((i) => {
           const rank = orderIndex.get(names[i]) || 0;
@@ -3789,31 +3857,93 @@ window.TurtleGame = (() => {
         if (!candidates.length) return -1;
         return candidates[Math.floor(Math.random() * candidates.length)];
       })();
+      // The device type is random per race (jump pad / warp / tunnel).
+      deviceType = DEVICE_TYPES[Math.floor(Math.random() * DEVICE_TYPES.length)];
       items = names.map((name, i) => {
         const rank = orderIndex.get(name) || 0;
         const isPayer = name === options.draw.payer;
         const finishTime = count <= 1 ? 9.2 : firstFinish + rank * (finishWindow / (count - 1));
-        // The shortcut's strength varies per race (pace 1.2-1.8): a strong
-        // shortcut can take the hero all the way to 1st, a weak one only
+        // The device's strength varies per race (pace 1.2-1.8): a strong
+        // device can take the hero all the way to 1st, a weak one only
         // climbs one rank — so the outcome is not decided in advance.
-        const shortcutPace = i === heroRank ? 1.2 + Math.random() * 0.6 : 2.2;
+        const shortcutPace = i === heroRank ? 1.2 + Math.random() * 0.6 : 1.5;
+        const mudPatches = genMudPatches();
+        // Starting grid lottery: a random head start (0-26px), decided with
+        // suspense during the countdown and locked at GO. Independent of
+        // rank, so it never reveals the finish order.
+        const startOffsetPx = Math.random() * MAX_START_OFFSET_PX;
         return {
           name, rank, isPayer, lane: i,
           finishTime,
           isHero: i === heroRank,
           color: SHELL_COLORS[i % SHELL_COLORS.length],
           phase: i * 1.73,
-          segments: buildSegments(finishTime, i === heroRank, shortcutPace),
+          segments: buildSegments(finishTime, { isHero: i === heroRank, shortcutPace, mudPatches }),
+          mudPatches,
+          startOffsetPx,
+          displayOffsetPx: startOffsetPx,
           muddy: false, finished: false, finishedAt: null,
         };
       });
       applyRankChange(items, count);
       heroItem = items.find((item) => item.isHero) || null;
-      shortcutFired = false; wrongRevealedAt = null;
+      deviceFired = false; wrongRevealedAt = null; lastPlacementReroll = -1;
       // The payer's wrong package (random funny item).
       const payer = items.find((item) => item.isPayer);
       if (payer) payer.wrongItem = WRONG_ITEMS[Math.floor(Math.random() * WRONG_ITEMS.length)];
       resize(); drawScene(0);
+    }
+
+    function drawDevice(ctx, L) {
+      if (!heroItem) return;
+      const laneY = L.roadTop + L.laneH * (heroItem.lane + 0.5);
+      const x0 = roadX(L, DEVICE_START); const x1 = roadX(L, DEVICE_END);
+      const cx = (x0 + x1) / 2;
+      if (deviceType.id === 'jump') {
+        // A springboard at the device start.
+        ctx.fillStyle = '#ff9f1c'; ctx.strokeStyle = ink; ctx.lineWidth = 2.5;
+        roundedRect(ctx, x0 - 14, laneY + L.laneH * 0.28, 30, 10, 5); ctx.fill(); ctx.stroke();
+        ctx.strokeStyle = ink; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(x0 - 8, laneY + L.laneH * 0.28); ctx.lineTo(x0 - 2, laneY + L.laneH * 0.12); ctx.lineTo(x0 + 4, laneY + L.laneH * 0.28); ctx.stroke();
+        ctx.fillStyle = '#2f9e44'; ctx.strokeStyle = ink; ctx.lineWidth = 2;
+        roundedRect(ctx, cx - 26, L.roadTop - 34, 52, 24, 8); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#fff'; ctx.font = '1000 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('점프대', cx, L.roadTop - 21);
+      } else if (deviceType.id === 'warp') {
+        // Two glowing portals: enter at the device start, exit at the end.
+        [x0, x1].forEach((px) => {
+          ctx.fillStyle = 'rgba(98,182,255,.35)'; ctx.strokeStyle = '#2f6fd6'; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.ellipse(px, laneY, 10, L.laneH * 0.42, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = 'rgba(255,255,255,.7)';
+          ctx.beginPath(); ctx.ellipse(px, laneY, 5, L.laneH * 0.3, 0, 0, Math.PI * 2); ctx.fill();
+        });
+        ctx.fillStyle = '#2f6fd6'; ctx.strokeStyle = ink; ctx.lineWidth = 2;
+        roundedRect(ctx, cx - 26, L.roadTop - 34, 52, 24, 8); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#fff'; ctx.font = '1000 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('워프', cx, L.roadTop - 21);
+      } else {
+        // A tunnel mound over the device interval (the turtle goes under it).
+        // The mound itself is drawn after the turtles so it covers the hero.
+        ctx.fillStyle = '#2f9e44'; ctx.strokeStyle = ink; ctx.lineWidth = 2;
+        roundedRect(ctx, cx - 26, L.roadTop - 34, 52, 24, 8); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#fff'; ctx.font = '1000 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('땅굴', cx, L.roadTop - 21);
+      }
+    }
+
+    function drawTunnelMound(ctx, L) {
+      if (!heroItem || deviceType.id !== 'tunnel') return;
+      const laneY = L.roadTop + L.laneH * (heroItem.lane + 0.5);
+      const x0 = roadX(L, DEVICE_START); const x1 = roadX(L, DEVICE_END);
+      const cx = (x0 + x1) / 2;
+      // A grassy mound with a dark entrance and exit.
+      ctx.fillStyle = '#5aa843'; ctx.strokeStyle = ink; ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(cx, laneY + L.laneH * 0.32, (x1 - x0) / 2 + 4, L.laneH * 0.42, 0, Math.PI, 0);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#3b2416';
+      ctx.beginPath(); ctx.ellipse(x0 + 4, laneY + L.laneH * 0.28, 9, L.laneH * 0.2, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(x1 - 4, laneY + L.laneH * 0.28, 9, L.laneH * 0.2, 0, 0, Math.PI * 2); ctx.fill();
     }
 
     function drawRoad(width, height, t, L) {
@@ -3830,29 +3960,19 @@ window.TurtleGame = (() => {
         ctx.beginPath(); ctx.moveTo(18, y); ctx.lineTo(width - 18, y); ctx.stroke();
       }
       ctx.setLineDash([]);
-      // Mud puddle (0.55-0.65): a brown band across the road.
-      const mudX0 = zoneX(L, 0.55); const mudX1 = zoneX(L, 0.65);
-      ctx.fillStyle = '#8a5a2b';
-      ctx.beginPath();
-      ctx.ellipse((mudX0 + mudX1) / 2, L.roadTop + L.roadH / 2, (mudX1 - mudX0) / 2, L.roadH / 2 - 4, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#a06a35';
-      ctx.beginPath(); ctx.ellipse((mudX0 + mudX1) / 2, L.roadTop + L.roadH / 2, (mudX1 - mudX0) / 2 - 6, L.roadH / 2 - 10, 0, 0, Math.PI * 2); ctx.fill();
-      // Bridge (0.80-0.88): planks over a stream.
-      const brX0 = zoneX(L, 0.80); const brX1 = zoneX(L, 0.88);
-      ctx.fillStyle = '#62b6ff';
-      roundedRect(ctx, brX0 - 4, L.roadTop - 2, (brX1 - brX0) + 8, L.roadH + 4, 8); ctx.fill();
-      ctx.fillStyle = '#a97c50'; ctx.strokeStyle = ink; ctx.lineWidth = 2;
-      for (let i = 0; i < 4; i += 1) {
-        const px = brX0 + ((brX1 - brX0) / 4) * i;
-        roundedRect(ctx, px, L.roadTop - 2, (brX1 - brX0) / 4 - 2, L.roadH + 4, 4); ctx.fill(); ctx.stroke();
-      }
-      // Shortcut sign (0.30): a green sign at the road top.
-      const scX = zoneX(L, 0.30);
-      ctx.fillStyle = '#2f9e44'; ctx.strokeStyle = ink; ctx.lineWidth = 2.5;
-      roundedRect(ctx, scX - 26, L.roadTop - 34, 52, 24, 8); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#fff'; ctx.font = '1000 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('지름길', scX, L.roadTop - 21);
+      // Per-lane mud patches (brown blobs on each lane).
+      items.forEach((item) => {
+        const laneY = L.roadTop + L.laneH * (item.lane + 0.5);
+        item.mudPatches.forEach((pos) => {
+          const mx = roadX(L, pos);
+          ctx.fillStyle = '#8a5a2b';
+          ctx.beginPath(); ctx.ellipse(mx, laneY, 14, Math.min(L.laneH * 0.36, 16), 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#a06a35';
+          ctx.beginPath(); ctx.ellipse(mx - 3, laneY - 2, 8, Math.min(L.laneH * 0.22, 9), 0, 0, Math.PI * 2); ctx.fill();
+        });
+      });
+      // The shortcut device (one lane only).
+      drawDevice(ctx, L);
       // Start flag and finish door.
       ctx.fillStyle = ink; ctx.font = '1000 13px system-ui, sans-serif';
       ctx.fillText('출발', L.startX + 6, L.roadTop - 18);
@@ -3873,39 +3993,49 @@ window.TurtleGame = (() => {
       roundedRect(ctx, width - 132, L.top + 4, 118, 32, 16); ctx.fill(); ctx.stroke();
       ctx.fillStyle = ink; ctx.font = '1000 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(`남은 거북이 ${remaining}`, width - 73, L.top + 20);
-      // Shortcut highlight: hero zooming, others dimmed + banner.
-      const heroOnShortcut = heroItem && !heroItem.finished && zoneAt(heroItem, t) === 'shortcut';
-      if (heroOnShortcut && !shortcutFired) {
-        shortcutFired = true;
+      // Device highlight: hero using the device, others dimmed + banner.
+      const heroOnDevice = heroItem && !heroItem.finished && zoneAt(heroItem, t) === 'device';
+      if (heroOnDevice && !deviceFired) {
+        deviceFired = true;
         if (options.onShortcut) options.onShortcut(heroItem);
       }
-      if (heroOnShortcut) {
+      if (heroOnDevice) {
         ctx.fillStyle = 'rgba(255,253,244,.96)'; ctx.strokeStyle = ink; ctx.lineWidth = 2.5;
         roundedRect(ctx, L.cx - 62, L.top + 40, 124, 30, 15); ctx.fill(); ctx.stroke();
         ctx.fillStyle = '#e63946'; ctx.font = '1000 15px system-ui, sans-serif';
-        ctx.fillText('⚡ 지름길!', L.cx, L.top + 55);
+        ctx.fillText(deviceType.banner, L.cx, L.top + 55);
       }
       // Turtles are drawn in lane order (the input order, never the rank —
       // the lane must not reveal the finish order).
       items.forEach((item) => {
         const p = positionAt(item, t);
         const laneY = L.roadTop + L.laneH * (item.lane + 0.5);
-        const x = roadX(L, p);
+        // The start offset is a head start that fades as the turtle nears
+        // the finish (so everyone still arrives exactly at the door).
+        const x = roadX(L, p) + item.displayOffsetPx * (1 - p);
         const s = clamp(L.laneH * 0.36, 11, 30);
         const zone = zoneAt(item, t);
         if (zone === 'mud' && !item.muddy) item.muddy = true;
-        const inShortcut = item.isHero && zone === 'shortcut';
-        // Shortcut side path: dip below the lane while on the shortcut.
+        const inDevice = item.isHero && zone === 'device';
         let drawY = laneY + Math.sin(t * 3 + item.phase) * s * 0.06;
-        if (inShortcut) {
-          const progress = clamp((p - 0.30) / 0.12, 0, 1);
-          drawY += Math.sin(progress * Math.PI) * Math.min(L.laneH * 0.4, 26);
+        let alpha = 1; let zooming = false; let skipDraw = false;
+        if (inDevice) {
+          const progress = clamp((p - DEVICE_START) / (DEVICE_END - DEVICE_START), 0, 1);
+          if (deviceType.id === 'jump') {
+            drawY -= Math.sin(progress * Math.PI) * s * 1.3;
+            zooming = true;
+          } else if (deviceType.id === 'warp') {
+            alpha = 1 - 0.75 * Math.sin(progress * Math.PI);
+            zooming = true;
+          } else {
+            // Tunnel: the turtle is underground while inside.
+            skipDraw = progress > 0.05 && progress < 0.95;
+          }
         }
-        const tilt = zone === 'bridge' ? Math.sin(t * 8 + item.phase) * 0.1 : 0;
         if (item.finished) {
           // Finished turtles wait at the door, bobbing happily.
           drawTurtle(ctx, L.finishX - 14, laneY, s, item.color, item.name, {
-            walking: false, muddy: item.muddy,
+            walking: false, muddy: item.muddy, surprised: item.isPayer && wrongRevealedAt !== null,
           });
           return;
         }
@@ -3916,28 +4046,37 @@ window.TurtleGame = (() => {
             if (options.onWrongPackage) options.onWrongPackage(item);
           }
         }
-        drawTurtle(ctx, x, drawY, s, item.color, item.name, {
-          walking: true, walkPhase: t * 9 + item.phase, muddy: item.muddy,
-          tilt, dimmed: Boolean(heroOnShortcut && item !== heroItem),
-          zooming: inShortcut,
-        });
+        if (!skipDraw) {
+          drawTurtle(ctx, x, drawY, s, item.color, item.name, {
+            walking: true, walkPhase: t * 9 + item.phase, muddy: item.muddy,
+            dimmed: Boolean(heroOnDevice && item !== heroItem),
+            zooming, alpha, surprised: item.isPayer && wrongRevealedAt !== null,
+          });
+        }
         // Rank badge after finishing (locked order = rank).
         if (item.finished) {
           ctx.fillStyle = ink; ctx.font = '1000 12px system-ui, sans-serif'; ctx.textAlign = 'center';
           ctx.fillText(`${item.rank + 1}등`, clamp(x, 30, width - 30), laneY - s - 8);
         }
       });
-      // Wrong-package reveal when the payer finishes.
+      // The tunnel mound covers the hero while it is underground.
+      drawTunnelMound(ctx, L);
+      // Wrong-package reveal: the item pops out BIG with a big label, and
+      // the payer's surprised face. It stays through the result.
       if (wrongRevealedAt !== null) {
         const payer = items.find((item) => item.isPayer);
         if (payer && payer.wrongItem) {
-          const revealT = clamp((t - wrongRevealedAt) / 0.6, 0, 1);
-          const popY = L.roadTop + L.roadH / 2 - 70 - Math.sin(revealT * Math.PI) * 18;
-          ctx.fillStyle = 'rgba(255,253,244,.96)'; ctx.strokeStyle = ink; ctx.lineWidth = 2.5;
-          roundedRect(ctx, L.cx - 78, popY - 52, 156, 104, 16); ctx.fill(); ctx.stroke();
-          drawWrongItem(ctx, L.cx, popY - 16, 22, payer.wrongItem.id);
-          ctx.fillStyle = '#e63946'; ctx.font = '1000 15px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-          ctx.fillText('엉뚱한 택배!', L.cx, popY + 30);
+          const pop = clamp((t - wrongRevealedAt) / 0.3, 0, 1);
+          const scale = 0.6 + 0.4 * pop;
+          const badgeW = 200 * scale; const badgeH = 118 * scale;
+          const bx = L.cx - badgeW / 2; const by = L.roadTop + L.roadH / 2 - 62 - badgeH / 2;
+          ctx.fillStyle = 'rgba(255,253,244,.97)'; ctx.strokeStyle = ink; ctx.lineWidth = 3;
+          roundedRect(ctx, bx, by, badgeW, badgeH, 18); ctx.fill(); ctx.stroke();
+          drawWrongItem(ctx, L.cx, by + badgeH * 0.34, 26 * scale, payer.wrongItem.id);
+          ctx.fillStyle = '#e63946'; ctx.font = '1000 19px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText(`${payer.wrongItem.label}?!`, L.cx, by + badgeH * 0.72);
+          ctx.fillStyle = '#e63946'; ctx.font = '1000 17px system-ui, sans-serif';
+          ctx.fillText('엉뚱한 택배!', L.cx, L.top + 78);
         }
       }
       if (finished) {
@@ -3951,7 +4090,15 @@ window.TurtleGame = (() => {
 
     function drawCountdown(elapsed) {
       const width = canvas.clientWidth; const height = canvas.clientHeight;
-      const L = layout(width, height, options.bottomLimit, items.length);
+      // Starting grid lottery: while the countdown runs, the turtles'
+      // start offsets shuffle (re-rolled every ~0.4s). They lock at GO.
+      const slot = Math.floor(elapsed / 0.4);
+      if (slot !== lastPlacementReroll) {
+        lastPlacementReroll = slot;
+        items.forEach((item) => {
+          item.displayOffsetPx = Math.random() * MAX_START_OFFSET_PX;
+        });
+      }
       drawScene(0);
       const n = 3 - Math.floor(elapsed);
       if (n !== lastCountdownNumber) {
@@ -3963,7 +4110,7 @@ window.TurtleGame = (() => {
         ctx.fillStyle = '#fff'; ctx.font = '1000 92px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText(String(n), width / 2, height / 2 - 30);
         ctx.font = '1000 22px system-ui, sans-serif';
-        ctx.fillText('택배 출발 준비!', width / 2, height / 2 + 50);
+        ctx.fillText('자리 추첨 중…', width / 2, height / 2 + 50);
       }
     }
 
@@ -3971,7 +4118,12 @@ window.TurtleGame = (() => {
       const elapsed = (now - startTime) / 1000;
       if (elapsed < 3) { drawCountdown(elapsed); raf = requestAnimationFrame(frame); return; }
       const t = elapsed - 3;
-      if (!raceStarted) { raceStarted = true; if (options.onRaceStart) options.onRaceStart(); }
+      if (!raceStarted) {
+        raceStarted = true;
+        // Lock the starting grid at GO.
+        items.forEach((item) => { item.displayOffsetPx = item.startOffsetPx; });
+        if (options.onRaceStart) options.onRaceStart();
+      }
       drawScene(t);
       if (t < maxTime + 0.6) raf = requestAnimationFrame(frame);
       else { finished = true; drawScene(maxTime + 0.6); if (options.onFinish) options.onFinish(); }
@@ -3988,10 +4140,11 @@ window.TurtleGame = (() => {
     function stop() { cancelAnimationFrame(raf); window.removeEventListener('resize', onResize); }
     window.addEventListener('resize', onResize);
     setup();
-    return { start, stop };
+    // _items / _deviceType are test hooks (the app only uses start/stop).
+    return { start, stop, get _items() { return items; }, get _deviceType() { return deviceType; } };
   }
 
-  return { create, createResultImageBlob, _test: { buildSegments, positionAt, zoneAt, applyRankChange, layout } };
+  return { create, createResultImageBlob, _test: { buildSegments, positionAt, zoneAt, applyRankChange, layout, genMudPatches, DEVICE_START, DEVICE_END, MAX_START_OFFSET_PX } };
 })();
 
 </script>
