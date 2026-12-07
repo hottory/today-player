@@ -2916,7 +2916,9 @@ window.PenguinGame = (() => {
 window.CatGame = (() => {
   const ink = '#3b2416';
   const maxTime = 9.2;
-  const bigFakeDuration = 0.9;
+  const bigNearMissDuration = 0.9;
+  const popDuration = 0.45;
+  const telegraphBefore = 0.7;
 
   function clamp(v, min, max) { return Math.min(max, Math.max(min, v)); }
   function lerp(a, b, t) { return a + (b - a) * t; }
@@ -2933,16 +2935,29 @@ window.CatGame = (() => {
     ctx.closePath();
   }
 
-  // The DOM overlay (promo bar + controls) covers the bottom of the canvas.
-  // bottomLimit is its measured top edge (app.js, via options); fall back to
-  // a fixed margin that clears it on any phone.
-  function layout(width, height, bottomLimit) {
-    const top = height < 560 ? 142 : 154;
+  // Boxes in a grid. The top leaves room for the status pill (bottom ~141px):
+  // a cat sitting in a top-row box reaches ~36px above the box top.
+  // Name tags ride ON the box front (shipping labels), so no extra
+  // vertical space is needed for them; the binding constraint is the box
+  // bottom, which must stay above options.bottomLimit (the DOM overlay top).
+  function layout(width, height, bottomLimit, count) {
+    const top = height < 560 ? 158 : 176;
     const bottom = Math.min(height - (height < 560 ? 168 : 172), bottomLimit ?? (height - 184));
-    const cx = width / 2;
-    const cy = (top + bottom) / 2 - 14;
-    const ringR = Math.min(width * 0.38, (bottom - top) * 0.36);
-    return { top, bottom, cx, cy, ringR, churuR: 26 };
+    const cols = count <= 2 ? 2 : count <= 4 ? 2 : 3;
+    const rows = Math.ceil(count / cols);
+    const cellW = (width - 20) / cols;
+    // Rows fit between top and (bottom - 8) so the lowest box bottom stays
+    // 8px above the overlay, the same margin the other games use.
+    const cellH = (bottom - 8 - top) / rows;
+    const boxW = Math.min(cellW * 0.8, 104);
+    const boxH = boxW * 0.74;
+    const cells = [];
+    for (let i = 0; i < count; i += 1) {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      cells.push({ x: 10 + cellW * (col + 0.5), y: top + cellH * (row + 0.5) });
+    }
+    return { top, bottom, cols, rows, cellW, cellH, boxW, boxH, cells };
   }
 
   const CAT_COLORS = [
@@ -2953,15 +2968,15 @@ window.CatGame = (() => {
     { body: '#fdba74', dark: '#ea580c', belly: '#ffedd5', tabby: true },
   ];
 
-  function drawNameTag(ctx, x, y, name, maxX, highlight) {
+  function drawNameLabel(ctx, x, y, name, highlight) {
     ctx.save();
     ctx.font = '1000 11px system-ui, sans-serif';
     const width = clamp(ctx.measureText(name).width + 16, 42, 96);
-    const left = clamp(x - width / 2, 6, Math.max(6, maxX - width - 6));
+    const left = clamp(x - width / 2, 6, 10000);
     ctx.fillStyle = highlight ? '#ffe1e1' : 'rgba(255,255,255,.96)';
     ctx.strokeStyle = highlight ? '#e63946' : ink;
-    ctx.lineWidth = highlight ? 3 : 2;
-    roundedRect(ctx, left, y, width, 21, 11);
+    ctx.lineWidth = highlight ? 2.5 : 1.8;
+    roundedRect(ctx, left, y, width, 21, 10);
     ctx.fill(); ctx.stroke();
     ctx.fillStyle = ink;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -2975,73 +2990,41 @@ window.CatGame = (() => {
     ctx.fillStyle = '#e63946'; ctx.font = '1000 17px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('물주', 0, 1); ctx.restore();
   }
 
-  function drawChuru(ctx, x, y, angle, wiggle) {
-    ctx.save();
-    ctx.translate(x, y); ctx.rotate(angle + wiggle);
-    ctx.fillStyle = 'rgba(59,36,22,.18)';
-    ctx.beginPath(); ctx.ellipse(0, 26, 34, 8, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#f472b6'; ctx.strokeStyle = ink; ctx.lineWidth = 3;
-    roundedRect(ctx, -13, -42, 26, 84, 13); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#fff'; roundedRect(ctx, -13, -42, 26, 22, 11); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#be185d'; ctx.font = '1000 11px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.save(); ctx.rotate(Math.PI / 2); ctx.fillText('츄르', 0, 8); ctx.restore();
-    ctx.fillStyle = 'rgba(255,255,255,.55)'; roundedRect(ctx, -8, -14, 5, 44, 2); ctx.fill();
-    ctx.restore();
-  }
-
-  // A sitting cat, upright, with a tail that wags and one paw that reaches
-  // toward the Churu. pawTip is the world position of the reaching paw.
-  function drawCat(ctx, x, y, r, color, tilt, tailPhase, pawTip, dir, alpha) {
+  // A sitting cat, upright, tail wagging. Drawn so its lower body can be
+  // covered by the box front, making it look like it sits IN the box.
+  function drawCat(ctx, x, y, r, color, tilt, tailPhase, alpha) {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(tilt);
     ctx.globalAlpha = alpha;
-    // Tail (on the side away from the Churu).
-    const side = dir.x >= 0 ? -1 : 1;
     const wag = Math.sin(tailPhase) * r * 0.28;
     ctx.strokeStyle = color.dark; ctx.lineWidth = Math.max(6, r * 0.22); ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(side * r * 0.6, r * 0.5);
-    ctx.quadraticCurveTo(side * r * 1.25, r * 0.35, side * r * 1.05 + wag, -r * 0.35);
+    ctx.moveTo(-r * 0.6, r * 0.5);
+    ctx.quadraticCurveTo(-r * 1.25, r * 0.35, -r * 1.05 + wag, -r * 0.35);
     ctx.stroke();
-    // Reaching paw: leg + paw at the tip.
-    if (pawTip) {
-      const px = pawTip.x - x; const py = pawTip.y - y;
-      ctx.strokeStyle = color.body; ctx.lineWidth = Math.max(6, r * 0.26); ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(dir.x * r * 0.4, dir.y * r * 0.4 + r * 0.2); ctx.lineTo(px, py); ctx.stroke();
-      ctx.fillStyle = color.body; ctx.strokeStyle = ink; ctx.lineWidth = 2.5;
-      ctx.beginPath(); ctx.ellipse(px, py, r * 0.24, r * 0.18, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#f9a8d4';
-      ctx.beginPath(); ctx.arc(px, py + r * 0.04, r * 0.07, 0, Math.PI * 2); ctx.fill();
-    }
-    // Body.
     ctx.fillStyle = color.body; ctx.strokeStyle = ink; ctx.lineWidth = Math.max(2.5, r * 0.09);
     ctx.beginPath(); ctx.ellipse(0, 0, r * 0.78, r * 0.85, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.fillStyle = color.belly;
     ctx.beginPath(); ctx.ellipse(0, r * 0.18, r * 0.45, r * 0.52, 0, 0, Math.PI * 2); ctx.fill();
-    // Head.
     ctx.fillStyle = color.body; ctx.strokeStyle = ink; ctx.lineWidth = Math.max(2.5, r * 0.09);
     ctx.beginPath(); ctx.arc(0, -r * 0.75, r * 0.55, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    // Ears.
     ctx.fillStyle = color.body;
     ctx.beginPath(); ctx.moveTo(-r * 0.48, -r * 1.05); ctx.lineTo(-r * 0.28, -r * 1.42); ctx.lineTo(-r * 0.1, -r * 1.08); ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(r * 0.48, -r * 1.05); ctx.lineTo(r * 0.28, -r * 1.42); ctx.lineTo(r * 0.1, -r * 1.08); ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#f9a8d4';
     ctx.beginPath(); ctx.moveTo(-r * 0.4, -r * 1.08); ctx.lineTo(-r * 0.3, -r * 1.3); ctx.lineTo(-r * 0.18, -r * 1.08); ctx.closePath(); ctx.fill();
     ctx.beginPath(); ctx.moveTo(r * 0.4, -r * 1.08); ctx.lineTo(r * 0.3, -r * 1.3); ctx.lineTo(r * 0.18, -r * 1.08); ctx.closePath(); ctx.fill();
-    // Forehead stripes (tabby cats).
     if (color.tabby) {
       ctx.strokeStyle = color.dark; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
       [-0.18, 0, 0.18].forEach((dx) => {
         ctx.beginPath(); ctx.moveTo(dx * r, -r * 1.28); ctx.lineTo(dx * r, -r * 1.08); ctx.stroke();
       });
     }
-    // Eyes.
     ctx.fillStyle = ink;
     ctx.beginPath(); ctx.arc(-r * 0.22, -r * 0.78, r * 0.09, 0, Math.PI * 2); ctx.arc(r * 0.22, -r * 0.78, r * 0.09, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#fff';
     ctx.beginPath(); ctx.arc(-r * 0.2, -r * 0.81, r * 0.035, 0, Math.PI * 2); ctx.arc(r * 0.24, -r * 0.81, r * 0.035, 0, Math.PI * 2); ctx.fill();
-    // Nose + whiskers.
     ctx.fillStyle = '#f472b6';
     ctx.beginPath(); ctx.moveTo(-r * 0.09, -r * 0.6); ctx.lineTo(r * 0.09, -r * 0.6); ctx.lineTo(0, -r * 0.48); ctx.closePath(); ctx.fill();
     ctx.strokeStyle = 'rgba(59,36,22,.5)'; ctx.lineWidth = 1.5;
@@ -3053,20 +3036,72 @@ window.CatGame = (() => {
     ctx.restore();
   }
 
+  // Ears peeking out of a closed box lid + a tail tip wagging at its side.
+  function drawHiddenCat(ctx, boxX, boxTop, boxW, r, color, tailPhase) {
+    ctx.save();
+    ctx.fillStyle = color.body; ctx.strokeStyle = ink; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(boxX - r * 0.42, boxTop + 2); ctx.lineTo(boxX - r * 0.26, boxTop - r * 0.42); ctx.lineTo(boxX - r * 0.06, boxTop + 2); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(boxX + r * 0.42, boxTop + 2); ctx.lineTo(boxX + r * 0.26, boxTop - r * 0.42); ctx.lineTo(boxX + r * 0.06, boxTop + 2); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#f9a8d4';
+    ctx.beginPath(); ctx.moveTo(boxX - r * 0.35, boxTop + 1); ctx.lineTo(boxX - r * 0.26, boxTop - r * 0.28); ctx.lineTo(boxX - r * 0.15, boxTop + 1); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(boxX + r * 0.35, boxTop + 1); ctx.lineTo(boxX + r * 0.26, boxTop - r * 0.28); ctx.lineTo(boxX + r * 0.15, boxTop + 1); ctx.closePath(); ctx.fill();
+    const wag = Math.sin(tailPhase) * r * 0.22;
+    ctx.strokeStyle = color.dark; ctx.lineWidth = Math.max(5, r * 0.2); ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(boxX + boxW / 2 - 2, boxTop + r * 0.9);
+    ctx.quadraticCurveTo(boxX + boxW / 2 + r * 0.5, boxTop + r * 0.7, boxX + boxW / 2 + r * 0.42 + wag, boxTop + r * 0.1);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Cardboard box. openAmount 0 = lid shut, 1 = flaps flung open.
+  // Drawn in two parts so the cat can sit between back and front.
+  function drawBoxBack(ctx, x, y, w, h, openAmount) {
+    ctx.save();
+    ctx.fillStyle = '#d9a066'; ctx.strokeStyle = ink; ctx.lineWidth = 3;
+    roundedRect(ctx, x - w / 2, y - h / 2, w, h, 8); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,.16)';
+    ctx.fillRect(x - w / 2 + 4, y - h / 2 + 4, w - 8, h * 0.16);
+    // Lid flaps hinged at the top edge.
+    const flapH = h * 0.34;
+    const openAngle = openAmount * 1.9;
+    ctx.fillStyle = '#c68b4e';
+    ctx.save();
+    ctx.translate(x - w / 4, y - h / 2); ctx.rotate(-openAngle);
+    roundedRect(ctx, -w / 4, -flapH, w / 2, flapH, 5); ctx.fill(); ctx.stroke();
+    ctx.restore();
+    ctx.save();
+    ctx.translate(x + w / 4, y - h / 2); ctx.rotate(openAngle);
+    roundedRect(ctx, -w / 4, -flapH, w / 2, flapH, 5); ctx.fill(); ctx.stroke();
+    ctx.restore();
+    ctx.restore();
+  }
+
+  function drawBoxFront(ctx, x, y, w, h) {
+    ctx.save();
+    ctx.fillStyle = '#c68b4e'; ctx.strokeStyle = ink; ctx.lineWidth = 3;
+    const frontTop = y + h * 0.02;
+    roundedRect(ctx, x - w / 2, frontTop, w, h / 2 - 2, 6); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = 'rgba(59,36,22,.18)';
+    ctx.fillRect(x - 7, frontTop, 14, h / 2 - 2);
+    ctx.restore();
+  }
+
   function createResultImageBlob(payload) {
     const canvas = document.createElement('canvas'); canvas.width = 1080; canvas.height = 1350;
     const ctx = canvas.getContext('2d');
     const names = payload.names || payload.draw.order;
     const payerIndex = Math.max(0, names.indexOf(payload.draw.payer));
+    const color = CAT_COLORS[payerIndex % CAT_COLORS.length];
     const bg = ctx.createLinearGradient(0, 0, 0, canvas.height); bg.addColorStop(0, '#fef3c7'); bg.addColorStop(0.55, '#fff7ed'); bg.addColorStop(1, '#fed7aa');
     ctx.fillStyle = bg; ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = '#fffdf4'; ctx.strokeStyle = ink; ctx.lineWidth = 8; roundedRect(ctx, 54, 54, 972, 1242, 54); ctx.fill(); ctx.stroke();
     ctx.fillStyle = ink; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '1000 88px system-ui, sans-serif'; ctx.fillText('오늘의 물주', 540, 128);
-    ctx.font = '900 42px system-ui, sans-serif'; ctx.fillStyle = '#7a5a3a'; ctx.fillText('Day005 · 고양이 츄르 페이크', 540, 198);
+    ctx.font = '900 42px system-ui, sans-serif'; ctx.fillStyle = '#7a5a3a'; ctx.fillText('Day005 · 고양이 박스 숨바꼭질', 540, 198);
     ctx.fillStyle = '#ffedd5'; roundedRect(ctx, 120, 252, 840, 440, 42); ctx.fill(); ctx.stroke();
-    drawChuru(ctx, 540, 470, -0.4, 0);
-    drawCat(ctx, 400, 560, 88, CAT_COLORS[0], 0.1, 0, { x: 480, y: 500 }, { x: 0.8, y: -0.6 }, 1);
-    drawCat(ctx, 690, 560, 88, CAT_COLORS[1], -0.1, 1, null, { x: -0.8, y: -0.6 }, 1);
+    drawBoxBack(ctx, 540, 520, 420, 300, 1);
+    drawCat(ctx, 540, 470, 120, color, 0, 0, 1);
+    drawBoxFront(ctx, 540, 520, 420, 300);
     drawStamp(ctx, 812, 356, 2.4);
     ctx.fillStyle = '#e63946'; ctx.font = '1000 52px system-ui, sans-serif'; ctx.fillText('오늘의 물주', 540, 756);
     ctx.fillStyle = ink; ctx.font = '1000 150px system-ui, sans-serif'; ctx.fillText(payload.draw.payer, 540, 862, 900);
@@ -3091,18 +3126,33 @@ window.CatGame = (() => {
     });
   }
 
-  // Paw extension (0 = retracted, 1 = touching the Churu).
-  function extensionAt(item, t) {
-    if (Number.isFinite(item.touchTime) && t >= item.touchTime) {
-      return easeOut(clamp((t - item.touchTime) / 0.35, 0, 1));
+  // 0 = still hidden, 1 = fully popped out of the box.
+  function popAmount(item, t) {
+    if (!Number.isFinite(item.revealTime)) return 0;
+    if (t < item.revealTime) return 0;
+    return easeOut(clamp((t - item.revealTime) / popDuration, 0, 1));
+  }
+
+  // Lid lift 0..1: 1 while the box is open; a brief partial lift for the
+  // big near-miss (the cat almost gets caught, then ducks back down).
+  function lidAmount(item, t) {
+    if (Number.isFinite(item.revealTime) && t >= item.revealTime) return 1;
+    if (item.bigNearMiss && t >= item.bigNearMiss.start && t < item.bigNearMiss.start + bigNearMissDuration) {
+      return 0.35 * Math.sin(((t - item.bigNearMiss.start) / bigNearMissDuration) * Math.PI);
     }
-    if (item.bigFake && t >= item.bigFake.start && t < item.bigFake.start + bigFakeDuration) {
-      const local = (t - item.bigFake.start) / bigFakeDuration;
-      return 0.95 * Math.sin(local * Math.PI);
+    return 0;
+  }
+
+  // Wobble 0..1: telegraph before the box opens, small fake wobbles that
+  // open nothing, and the big near-miss wobble.
+  function wobbleAmount(item, t) {
+    if (Number.isFinite(item.revealTime) && t >= item.revealTime - telegraphBefore && t < item.revealTime) return 1;
+    if (item.bigNearMiss && t >= item.bigNearMiss.start && t < item.bigNearMiss.start + bigNearMissDuration) return 1;
+    if (item.smallWobble && t >= item.smallWobble.start && t < item.smallWobble.start + 0.9) {
+      return 0.7 * Math.sin(((t - item.smallWobble.start) / 0.9) * Math.PI);
     }
-    if (item.fake && t >= item.fake.start && t < item.fake.start + 0.9) {
-      const local = (t - item.fake.start) / 0.9;
-      return 0.75 * Math.sin(local * Math.PI);
+    if (item.extraWobble && t >= item.extraWobble.start && t < item.extraWobble.start + 0.9) {
+      return 0.7 * Math.sin(((t - item.extraWobble.start) / 0.9) * Math.PI);
     }
     return 0;
   }
@@ -3110,8 +3160,8 @@ window.CatGame = (() => {
   function create(canvas, options) {
     const ctx = canvas.getContext('2d');
     let raf = 0; let items = []; let startTime = 0; let finished = false; let raceStarted = false; let lastCountdownNumber = 0;
-    let bigFakeItem = null; let bigFakeStart = 0; let bigFakeFired = false;
-    let lastTouchAt = -10; let lastTouchItem = null;
+    let bigNearMissItem = null; let bigNearMissStart = 0; let bigNearMissFired = false;
+    let lastRevealAt = -10; let lastRevealItem = null;
 
     function resize() {
       const rect = canvas.getBoundingClientRect(); const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -3120,138 +3170,144 @@ window.CatGame = (() => {
 
     function setup() {
       const names = options.names; const orderIndex = new Map(options.draw.order.map((name, i) => [name, i]));
-      const popCount = Math.max(1, names.length - 1);
+      const revealCount = Math.max(1, names.length - 1);
       items = names.map((name, i) => {
         const rank = orderIndex.get(name) || 0; const isPayer = name === options.draw.payer;
-        const touchTime = isPayer ? Infinity : 1.15 + (rank / Math.max(1, popCount - 1)) * 7.1;
-        const angle = names.length === 1 ? Math.PI / 2 : Math.PI * (0.15 + 0.7 * (i / Math.max(1, names.length - 1)));
+        const revealTime = isPayer ? Infinity : 1.15 + (rank / Math.max(1, revealCount - 1)) * 7.1;
         return {
           name, rank, isPayer,
-          touchTime: isPayer ? Infinity : clamp(touchTime, 1.0, 8.45),
-          angle, color: CAT_COLORS[i % CAT_COLORS.length], phase: i * 1.73,
-          fake: null, bigFake: null, touched: false, touchedAt: null, fakeFired: false,
+          revealTime: isPayer ? Infinity : clamp(revealTime, 1.0, 8.45),
+          color: CAT_COLORS[i % CAT_COLORS.length], phase: i * 1.73,
+          smallWobble: null, extraWobble: null, bigNearMiss: null,
+          revealed: false, revealedAt: null,
         };
       });
-      // Small fakes: one per cat before its real touch (the payer fakes
-      // 1-2 times, it never touches). Too-early touchers get no fake.
+      // Small fake wobbles: one per cat before its reveal (the payer wobbles
+      // 1-2 times, it never opens). Too-early revealers get no fake.
       items.forEach((item) => {
         if (item.isPayer) {
-          const fakeCount = 1 + Math.floor(Math.random() * 2);
+          const wobbleCount = 1 + Math.floor(Math.random() * 2);
           const starts = [];
-          for (let k = 0; k < fakeCount; k += 1) starts.push(2 + Math.random() * 5);
+          for (let k = 0; k < wobbleCount; k += 1) starts.push(2 + Math.random() * 5);
           starts.sort((a, b) => a - b);
-          item.fake = { start: starts[0], fired: false };
-          item.extraFake = starts.length > 1 ? { start: starts[1], fired: false } : null;
-        } else if (item.touchTime > 2.0) {
-          const lo = Math.max(0.5, item.touchTime - 3.5);
-          const hi = item.touchTime - 0.8;
-          if (hi > lo) item.fake = { start: lo + Math.random() * (hi - lo), fired: false };
+          item.smallWobble = { start: starts[0], fired: false };
+          item.extraWobble = starts.length > 1 ? { start: starts[1], fired: false } : null;
+        } else if (item.revealTime > 2.4) {
+          const lo = Math.max(0.5, item.revealTime - 3.5);
+          const hi = item.revealTime - telegraphBefore - 0.8;
+          if (hi > lo) item.smallWobble = { start: lo + Math.random() * (hi - lo), fired: false };
         }
       });
-      // Highlight moment ("아슬아슬 페이크", STANDARDS.md 9절): one cat
-      // stretches its paw almost to the Churu (0.95) and pulls it back.
-      // The payer can be the protagonist (surviving without touching is
-      // the tension here, same as the penguin rule).
-      bigFakeItem = null; bigFakeStart = 0;
-      bigFakeStart = 3.4 + Math.random() * 1.8;
-      const candidates = items.filter((item) => item.touchTime > bigFakeStart + 2.0);
+      // Highlight moment ("아슬아슬 들킬 뻔", STANDARDS.md 9절): one box
+      // shakes hard, its lid lifts and the ears pop up, then it ducks back
+      // down. The payer can be the protagonist (surviving hidden is the
+      // tension here, same as the penguin rule).
+      bigNearMissItem = null; bigNearMissStart = 0;
+      bigNearMissStart = 3.4 + Math.random() * 1.8;
+      const candidates = items.filter((item) => item.revealTime > bigNearMissStart + 2.0);
       if (candidates.length) {
-        bigFakeItem = candidates[Math.floor(Math.random() * candidates.length)];
-        bigFakeItem.bigFake = { start: bigFakeStart };
-        bigFakeItem.fake = null; bigFakeItem.extraFake = null;
+        bigNearMissItem = candidates[Math.floor(Math.random() * candidates.length)];
+        bigNearMissItem.bigNearMiss = { start: bigNearMissStart };
+        bigNearMissItem.smallWobble = null; bigNearMissItem.extraWobble = null;
       }
-      bigFakeFired = false;
-      lastTouchAt = -10; lastTouchItem = null;
+      bigNearMissFired = false;
+      lastRevealAt = -10; lastRevealItem = null;
       resize(); drawScene(0);
     }
 
-    function catPosition(item, L) {
-      const x = L.cx + Math.cos(item.angle) * L.ringR;
-      const y = L.cy + Math.sin(item.angle) * L.ringR * 0.8;
-      return { x, y };
-    }
-
-    // One cat's draw state at time t. Touch + fake callbacks fire once.
-    function computeDraw(item, t, L, bigFakeing) {
-      const baseR = clamp(L.ringR * 0.24, 16, 30);
-      if (!finished && !item.touched && Number.isFinite(item.touchTime) && t >= item.touchTime) {
-        item.touched = true; item.touchedAt = t; lastTouchAt = t; lastTouchItem = item;
-        if (options.onTouch) options.onTouch(item);
+    function computeDraw(item, t, L, nearMissing) {
+      const boxW = L.boxW; const boxH = L.boxH;
+      const cell = L.cells[items.indexOf(item)];
+      if (!finished && !item.revealed && Number.isFinite(item.revealTime) && t >= item.revealTime) {
+        item.revealed = true; item.revealedAt = t; lastRevealAt = t; lastRevealItem = item;
+        if (options.onPop) options.onPop(item);
       }
-      const checkFake = (fake) => {
-        if (fake && !fake.fired && t >= fake.start) { fake.fired = true; if (options.onFake) options.onFake(item); }
+      const checkWobble = (wobble) => {
+        if (wobble && !wobble.fired && t >= wobble.start) { wobble.fired = true; if (options.onFake) options.onFake(item); }
       };
-      checkFake(item.fake); checkFake(item.extraFake);
+      checkWobble(item.smallWobble); checkWobble(item.extraWobble);
       let tP = t;
       let dimmed = false;
-      if (bigFakeing && item !== bigFakeItem && t < item.touchTime) { tP = bigFakeStart; dimmed = true; }
-      const pos = catPosition(item, L);
-      const dx = L.cx - pos.x; const dy = L.cy - pos.y;
-      const dist = Math.hypot(dx, dy) || 1;
-      const dir = { x: dx / dist, y: dy / dist };
-      const extension = extensionAt(item, tP);
-      const reach = Math.max(10, dist - L.churuR - baseR * 0.3);
-      const pawTip = extension > 0.02 ? { x: pos.x + dir.x * extension * reach, y: pos.y + dir.y * extension * reach } : null;
-      const tilt = clamp(extension * 0.18 * (dir.x >= 0 ? 1 : -1), -0.2, 0.2);
-      return { item, x: pos.x, y: pos.y, rotation: tilt, alpha: dimmed ? 0.5 : 1, visible: true, tagVisible: true, baseR, pawTip, dir, extension, bigFakeMark: item === bigFakeItem && bigFakeing, tailPhase: tP * 3 + item.phase };
+      if (nearMissing && item !== bigNearMissItem && t < item.revealTime) { tP = bigNearMissStart; dimmed = true; }
+      const r = boxW * 0.3;
+      const wobble = wobbleAmount(item, tP);
+      const tilt = wobble > 0 ? Math.sin(tP * 22) * 0.05 * wobble : 0;
+      const pop = popAmount(item, tP);
+      const lid = lidAmount(item, tP);
+      // The cat sits inside the box: hidden it shows only ears, popped out
+      // its body rises above the rim. During the big near-miss it peeks up.
+      let peek = 0;
+      if (item.bigNearMiss && tP >= item.bigNearMiss.start && tP < item.bigNearMiss.start + bigNearMissDuration) {
+        peek = 0.3 * Math.sin(((tP - item.bigNearMiss.start) / bigNearMissDuration) * Math.PI);
+      }
+      const rise = Math.max(pop, peek);
+      return { item, x: cell.x, y: cell.y, boxW, boxH, r, tilt, wobble, pop, lid, rise, dimmed, tailPhase: tP * 3 + item.phase };
     }
 
     function drawScene(t) {
       const width = canvas.clientWidth; const height = canvas.clientHeight;
-      const L = layout(width, height, options.bottomLimit);
-      // Living room: warm floor + rug.
+      const L = layout(width, height, options.bottomLimit, items.length);
+      // Living room floor: warm wood + rug.
       const bg = ctx.createLinearGradient(0, 0, 0, height); bg.addColorStop(0, '#fde68a'); bg.addColorStop(0.6, '#fef3c7'); bg.addColorStop(1, '#fcd34d');
       ctx.fillStyle = bg; ctx.fillRect(0, 0, width, height);
-      ctx.fillStyle = '#f59e0b';
-      ctx.beginPath(); ctx.ellipse(L.cx, L.cy + 60, L.ringR * 1.15, 52, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#fbbf24';
-      ctx.beginPath(); ctx.ellipse(L.cx, L.cy + 60, L.ringR * 0.95, 40, 0, 0, Math.PI * 2); ctx.fill();
-      const remaining = items.filter((item) => t < item.touchTime).length;
+      ctx.fillStyle = '#e7c48a';
+      ctx.fillRect(0, L.bottom + 10, width, height - L.bottom - 10);
+      ctx.fillStyle = '#d9a066';
+      ctx.beginPath(); ctx.ellipse(width / 2, L.bottom + 10, width * 0.42, 26, 0, 0, Math.PI * 2); ctx.fill();
+      const remaining = items.filter((item) => t < item.revealTime).length;
       ctx.fillStyle = 'rgba(255,253,244,.96)'; ctx.strokeStyle = ink; ctx.lineWidth = 2.5;
-      roundedRect(ctx, width - 128, L.top + 4, 114, 32, 16); ctx.fill(); ctx.stroke();
+      roundedRect(ctx, width - 128, L.top - 30, 114, 32, 16); ctx.fill(); ctx.stroke();
       ctx.fillStyle = ink; ctx.font = '1000 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(`남은 고양이 ${remaining}`, width - 71, L.top + 20);
+      ctx.fillText(`남은 고양이 ${remaining}`, width - 71, L.top - 14);
 
-      const bigFakeing = bigFakeItem && t >= bigFakeStart && t < bigFakeStart + bigFakeDuration;
-      if (bigFakeing && !bigFakeFired) { bigFakeFired = true; if (options.onTeeter) options.onTeeter(bigFakeItem); }
-      if (bigFakeing) {
+      const nearMissing = bigNearMissItem && t >= bigNearMissStart && t < bigNearMissStart + bigNearMissDuration;
+      if (nearMissing && !bigNearMissFired) { bigNearMissFired = true; if (options.onTeeter) options.onTeeter(bigNearMissItem); }
+      if (nearMissing) {
         ctx.fillStyle = 'rgba(255,253,244,.96)'; ctx.strokeStyle = ink; ctx.lineWidth = 2.5;
-        roundedRect(ctx, width / 2 - 62, L.top + 40, 124, 32, 16); ctx.fill(); ctx.stroke();
+        roundedRect(ctx, width / 2 - 62, L.top - 30, 124, 32, 16); ctx.fill(); ctx.stroke();
         ctx.fillStyle = '#e63946'; ctx.font = '1000 15px system-ui, sans-serif';
-        ctx.fillText('⚡ 아슬아슬!', width / 2, L.top + 57);
+        ctx.fillText('⚡ 아슬아슬!', width / 2, L.top - 13);
       }
 
-      // Churu wiggle after a touch.
-      let wiggle = 0;
-      if (t - lastTouchAt >= 0 && t - lastTouchAt < 0.8) {
-        wiggle = Math.sin((t - lastTouchAt) * 18) * 0.12 * Math.exp(-(t - lastTouchAt) * 2.5);
-      }
-      drawChuru(ctx, L.cx, L.cy, -0.4, wiggle);
-      if (t - lastTouchAt >= 0 && t - lastTouchAt < 0.8) {
-        ctx.fillStyle = '#e63946'; ctx.font = '1000 20px system-ui, sans-serif';
-        ctx.fillText('터치!', L.cx + 62, L.cy - 46);
+      // "들켰다!" mark right after a box opens.
+      if (lastRevealItem && t - lastRevealAt >= 0 && t - lastRevealAt < 0.8) {
+        const cell = L.cells[items.indexOf(lastRevealItem)];
+        ctx.fillStyle = '#e63946'; ctx.font = '1000 20px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('들켰다!', cell.x, cell.y - L.boxH / 2 - 26);
       }
 
-      // Draw in y order so lower cats sit in front. Tags come in a second
-      // pass so no cat ever covers another cat's name.
-      const draws = items.map((item) => computeDraw(item, t, L, bigFakeing));
+      // Boxes in y order so lower rows sit in front. Per box: back, cat,
+      // front, then the name label on the front in a second pass.
+      const draws = items.map((item) => computeDraw(item, t, L, nearMissing));
       draws.sort((a, b) => a.y - b.y);
       draws.forEach((d) => {
-        drawCat(ctx, d.x, d.y, d.baseR, d.item.color, d.rotation, d.tailPhase, d.pawTip, d.dir, d.alpha);
-        if (d.bigFakeMark) {
-          ctx.fillStyle = '#e63946'; ctx.font = '1000 22px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-          ctx.fillText('!', d.x, d.y - d.baseR * 1.9);
+        ctx.save();
+        if (d.dimmed) ctx.globalAlpha = 0.5;
+        ctx.translate(d.x, d.y + d.boxH / 2);
+        ctx.rotate(d.tilt);
+        ctx.translate(-d.x, -(d.y + d.boxH / 2));
+        drawBoxBack(ctx, d.x, d.y, d.boxW, d.boxH, d.lid);
+        const catY = d.y + d.boxH * 0.32 - d.rise * d.r * 1.15;
+        if (d.rise > 0.02) {
+          drawCat(ctx, d.x, catY, d.r, d.item.color, 0, d.tailPhase, 1);
+        } else {
+          drawHiddenCat(ctx, d.x, d.y - d.boxH / 2, d.boxW, d.r, d.item.color, d.tailPhase);
         }
+        drawBoxFront(ctx, d.x, d.y, d.boxW, d.boxH);
+        if (d.item === bigNearMissItem && nearMissing) {
+          ctx.fillStyle = '#e63946'; ctx.font = '1000 22px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText('!', d.x, d.y - d.boxH / 2 - d.r * 1.6);
+        }
+        ctx.restore();
       });
       draws.forEach((d) => {
-        if (!d.tagVisible) return;
-        drawNameTag(ctx, d.x, Math.min(d.y + d.baseR + 8, L.bottom - 30), d.item.name, width, finished && d.item.isPayer);
+        drawNameLabel(ctx, d.x, d.y + d.boxH * 0.02, d.item.name, finished && d.item.isPayer);
       });
       if (finished) {
         const payer = items.find((item) => item.isPayer);
         if (payer) {
-          const pos = catPosition(payer, L);
-          drawStamp(ctx, clamp(pos.x + 54, 46, width - 46), pos.y - 54, 1.15);
+          const cell = L.cells[items.indexOf(payer)];
+          drawStamp(ctx, clamp(cell.x + 54, 46, width - 46), cell.y - L.boxH / 2 - 40, 1.15);
         }
       }
     }
@@ -3276,7 +3332,7 @@ window.CatGame = (() => {
     window.addEventListener('resize', onResize); setup(); return { start, stop };
   }
 
-  return { create, createResultImageBlob, _test: { extensionAt, layout } };
+  return { create, createResultImageBlob, _test: { layout, popAmount, wobbleAmount, lidAmount } };
 })();
 
 </script>
@@ -3328,13 +3384,13 @@ window.TodayPayerGames = [
     createResultImageBlob(payload) { return window.PenguinGame.createResultImageBlob(payload); },
   },
   {
-    id: 'day005-cat-churu-fake',
+    id: 'day005-cat-box-hide',
     day: 5,
-    title: '고양이 츄르 페이크',
+    title: '고양이 박스 숨바꼭질',
     credit: '♪ BGM: Happy Clappy Ukulele · Shane Ivers · CC BY',
     bgmFile: 'audio/happy-clappy-ukulele.mp3',
     rule: 'last',
-    ruleLabel: '마지막에 발이 닿은 고양이가 물주입니다.',
+    ruleLabel: '마지막까지 안 들킨 고양이가 물주입니다.',
     create(canvas, options) { return window.CatGame.create(canvas, options); },
     createResultImageBlob(payload) { return window.CatGame.createResultImageBlob(payload); },
   },
