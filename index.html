@@ -857,7 +857,9 @@ window.SlimeRaceGame = (() => {
   function buildSegments(finishTime, isPowerRacer = false) {
     const jumpCount = 12 + Math.floor(Math.random() * 15);
     // Power jump: one mid-race segment, ~2.5x distance. Normalization keeps
-    // total distance = 1 and finishTime fixed, so the result never changes.
+    // total distance = 1 and finishTime fixed at build. setup() may then
+    // recompute the power slime's finishTime when the jump genuinely
+    // improves its rank (C안: the rank change is real, the payer is not).
     const powerIndex = isPowerRacer
       ? Math.floor(jumpCount * 0.35) + Math.floor(Math.random() * Math.max(1, Math.floor(jumpCount * 0.3)))
       : -1;
@@ -910,28 +912,21 @@ window.SlimeRaceGame = (() => {
   // Power jump guardrails (once at setup, after all racers are built):
   // - Floor: the power jump covers at least 15% of the track, so it is never
   //   a tiny hop. (Random weights could shrink it to ~5%.)
-  // - Honesty cap: the jump never lands past the leader's position when the
-  //   charge started (others freeze then, so that is where the leader stands
-  //   when the jump lands) and never within the last 15% of the track, so the
-  //   power slime can never look like it finished first. The rank badges show
-  //   the real finish order, which is locked; the visual must not contradict it.
+  // - Cap: the jump never lands within the last 15% of the track (0.85),
+  //   so it never lands at the goal itself. It MAY pass the leader: under
+  //   C안 the power slime genuinely climbs ranks, up to 1st, and setup()
+  //   recomputes its rank from the landing position.
   // Only distances move (redistributed across the power racer's other
-  // segments); durations and finish times never change.
+  // segments); durations and finish times never change here.
   function applyPowerGuardrails(racers) {
     const powerRacer = racers.find((racer) => racer.hasPower);
     if (!powerRacer) return;
     const powerSeg = powerRacer.segments.find((segment) => segment.power);
     if (!powerSeg) return;
-    let leaderP = 0;
-    racers.forEach((racer) => {
-      if (racer === powerRacer) return;
-      leaderP = Math.max(leaderP, positionAt(racer, powerSeg.start));
-    });
-    const capTo = Math.min(leaderP + 0.03, 0.85);
     let newTo = powerSeg.to;
     if (powerSeg.to - powerSeg.from < 0.15) newTo = powerSeg.from + 0.15;
-    if (newTo > capTo) newTo = capTo;
     if (newTo < powerSeg.from + 0.05) newTo = powerSeg.from + 0.05;
+    if (newTo > 0.85) newTo = 0.85;
     if (Math.abs(newTo - powerSeg.to) < 0.001) return;
     const newDist = newTo - powerSeg.from;
     const delta = newDist - (powerSeg.to - powerSeg.from);
@@ -954,6 +949,79 @@ window.SlimeRaceGame = (() => {
       p += dist;
     });
     powerRacer.segments[powerRacer.segments.length - 1].to = 1;
+  }
+
+  // C안: the power jump genuinely changes the rank. After the guardrails
+  // fix the landing position, the power slime's new rank is the number of
+  // slimes still ahead of its landing point at landing time. The other
+  // slimes are frozen during the charge, so at real time powerSeg.end they
+  // stand where their clock says powerSeg.end - chargeDuration.
+  //
+  // The power slime's finish time ALWAYS lives in the frozen-shifted
+  // timeline: its badge (and its arrival at the goal) must come after the
+  // slime ranked just ahead of it, whose badge is delayed by the freeze.
+  // So the finish time is the unfrozen target plus the charge duration,
+  // whether the rank changes or not. If the rank does not change, the
+  // target is the original finish time and the post-jump segments are
+  // stretched (the slime jumped ahead, then dawdled while the others
+  // caught up). If the rank changes, the target is half a rank-gap before
+  // the slime it now precedes, and the post-jump segments are compressed.
+  // The payer is never touched: the power slime is never the payer, and
+  // every shifted rank precedes the last one. Returns a report
+  // { changed, oldRank, newRank, chargeDuration, tNewEff } where changed
+  // means the rank changed (the finish time is shifted either way).
+  function applyRankChange(racers, count) {
+    const powerRacer = racers.find((racer) => racer.hasPower);
+    if (!powerRacer) return { changed: false, chargeDuration: 0 };
+    const powerSeg = powerRacer.segments.find((segment) => segment.power);
+    if (!powerSeg) return { changed: false, chargeDuration: 0 };
+    if (count <= 1) return { changed: false, chargeDuration: 0 };
+    const finishTimes = racers.map((racer) => racer.finishTime);
+    const firstFinish = Math.min(...finishTimes);
+    const lastFinish = Math.max(...finishTimes);
+    const gap = (lastFinish - firstFinish) / (count - 1);
+    const finishTimeAt = (rank) => firstFinish + rank * gap;
+    const chargeDuration = powerSeg.charge * (powerSeg.end - powerSeg.start);
+    const oldRank = powerRacer.rank;
+    const originalFinish = powerRacer.finishTime;
+    const landingT = powerSeg.end - chargeDuration;
+    let newRank = 0;
+    racers.forEach((racer) => {
+      if (racer === powerRacer) return;
+      if (positionAt(racer, landingT) > powerSeg.to) newRank += 1;
+    });
+    let changed = false;
+    let targetUnfrozen = originalFinish;
+    if (newRank < oldRank) {
+      const tNewEff = finishTimeAt(newRank) - gap / 2 + chargeDuration;
+      // Safety: the jump must still leave a crawl after landing, and it
+      // must actually make the slime faster. Otherwise the rank stays.
+      if (tNewEff > powerSeg.end + 0.3 && tNewEff < originalFinish) {
+        targetUnfrozen = finishTimeAt(newRank) - gap / 2;
+        changed = true;
+      }
+    }
+    const tNewEff = targetUnfrozen + chargeDuration;
+    const powerIdx = powerRacer.segments.indexOf(powerSeg);
+    const afterSegs = powerRacer.segments.slice(powerIdx + 1);
+    if (!afterSegs.length) return { changed: false, oldRank, newRank, chargeDuration };
+    const scale = (tNewEff - powerSeg.end) / (originalFinish - powerSeg.end);
+    let time = powerSeg.end;
+    afterSegs.forEach((segment) => {
+      const duration = (segment.end - segment.start) * scale;
+      segment.start = time;
+      segment.end = time + duration;
+      time += duration;
+    });
+    afterSegs[afterSegs.length - 1].end = tNewEff;
+    powerRacer.finishTime = tNewEff;
+    if (changed) {
+      powerRacer.rank = newRank;
+      racers.forEach((racer) => {
+        if (racer !== powerRacer && racer.rank >= newRank && racer.rank < oldRank) racer.rank += 1;
+      });
+    }
+    return { changed, oldRank, newRank, chargeDuration, tNewEff };
   }
 
   function jumpState(racer, t) {
@@ -1375,7 +1443,15 @@ window.SlimeRaceGame = (() => {
       const rankByName = new Map(options.draw.order.map((name, index) => [name, index]));
       const count = names.length;
       const powerLane = (() => {
-        const candidates = names.map((_, lane) => lane).filter((lane) => (rankByName.get(names[lane]) || 0) >= 1);
+        // C안: the power jump genuinely improves the slime's rank, so the
+        // payer (last rank) is never a candidate — the draw still decides
+        // the payer. The leader (rank 0) is excluded too: a jump needs
+        // someone to overtake. With 2 players only ranks 0 and 1 exist,
+        // so there is no power jump at all.
+        const candidates = names.map((_, lane) => lane).filter((lane) => {
+          const rank = rankByName.get(names[lane]) || 0;
+          return rank >= 1 && rank <= count - 2;
+        });
         if (!candidates.length) return -1;
         return candidates[Math.floor(Math.random() * candidates.length)];
       })();
@@ -1401,6 +1477,7 @@ window.SlimeRaceGame = (() => {
         };
       });
       applyPowerGuardrails(racers);
+      applyRankChange(racers, count);
       decorations = Array.from({ length: 26 }, () => ({
         x: Math.random(),
         y: Math.random(),
@@ -1559,13 +1636,15 @@ window.SlimeRaceGame = (() => {
       drawGoalArch(width, topY, topLeft, topRight);
 
       const drawn = racers.map((racer) => {
-        // Freeze: while the power slime charges and jumps, every other slime's
-        // clock stops. Their finish times shift by the frozen duration, so the
-        // result never changes; the race just runs ~0.9s longer.
+        // Freeze: while the power slime charges, every other slime's clock
+        // stops. Their finish times shift by the frozen (charge) duration.
+        // The power slime's new finish time already accounts for that shift
+        // (T_new + chargeDuration, set in setup), so the badges appear in
+        // the new rank order. The race runs ~0.5s longer, not ~0.9s.
         const frozenSoFar = racer.hasPower ? 0 : frozenTotal + (freezeActive ? t - freezeStart : 0);
         const tEff = t - frozenSoFar;
         const state = jumpState(racer, tEff);
-        if (racer.hasPower && !racer.powerCharged && (state.charging || state.powerJump)) {
+        if (racer.hasPower && !racer.powerCharged && state.charging) {
           racer.powerCharged = true;
           freezeActive = true;
           freezeStart = t;
@@ -1575,7 +1654,7 @@ window.SlimeRaceGame = (() => {
           racer.powerJumped = true;
           if (options.onPowerJump) options.onPowerJump(racer);
         }
-        if (racer.hasPower && freezeActive && !state.charging && !state.powerJump) {
+        if (racer.hasPower && freezeActive && !state.charging) {
           frozenTotal += t - freezeStart;
           freezeActive = false;
         }
@@ -1732,7 +1811,7 @@ window.SlimeRaceGame = (() => {
     return { start, stop };
   }
 
-  return { create, createResultImageBlob, _test: { buildSegments, applyPowerGuardrails, positionAt } };
+  return { create, createResultImageBlob, _test: { buildSegments, applyPowerGuardrails, applyRankChange, positionAt } };
 })();
 
 </script>
@@ -1943,6 +2022,27 @@ window.PopcornGame = (() => {
     ctx.closePath();
   }
 
+  // Heat of one kernel (0..1): drives shake, glow and colour. The payer
+  // heats smoothly with time; a popping kernel jumps up in its last 1.15s.
+  function kernelHeat(item, t, maxTime) {
+    if (item.isPayer) return clamp(0.18 + t / maxTime * 0.78, 0, 0.96);
+    const lead = clamp((t - (item.popTime - 1.15)) / 1.15, 0, 1);
+    const base = clamp(0.15 + t / maxTime * 0.45, 0, 0.6);
+    return clamp(base + lead * 0.45 + Math.sin(t * 5 + item.phase) * 0.04, 0, 1);
+  }
+
+  // Final duel (STANDARDS.md 9절): when only 2 kernels are left, both show
+  // the heat of the one about to pop, so the payer is not revealed early.
+  // Without this, the popping kernel's last-1.15s heat jump gives it away.
+  // Returns the shared heat, or null when it is not a duel.
+  function duelHeat(items, t, maxTime) {
+    const unpopped = items.filter((item) => t < item.popTime);
+    if (unpopped.length !== 2) return null;
+    const next = unpopped.filter((item) => Number.isFinite(item.popTime)).sort((a, b) => a.popTime - b.popTime)[0];
+    if (!next) return null;
+    return kernelHeat(next, t, maxTime);
+  }
+
   function layout(width, height, bottomLimit) {
     const top = height < 560 ? 142 : 154;
     // Same DOM overlay rule as the other games (see octopus layout).
@@ -2114,10 +2214,7 @@ window.PopcornGame = (() => {
       resize(); drawScene(0);
     }
     function heatFor(item, t) {
-      if (item.isPayer) return clamp(0.18 + t / maxTime * 0.78, 0, 0.96);
-      const lead = clamp((t - (item.popTime - 1.15)) / 1.15, 0, 1);
-      const base = clamp(0.15 + t / maxTime * 0.45, 0, 0.6);
-      return clamp(base + lead * 0.45 + Math.sin(t * 5 + item.phase) * 0.04, 0, 1);
+      return kernelHeat(item, t, maxTime);
     }
     function drawPan(width, height, t) {
       const L = layout(width, height, options.bottomLimit);
@@ -2144,6 +2241,7 @@ window.PopcornGame = (() => {
     function drawScene(t) {
       const width = canvas.clientWidth; const height = canvas.clientHeight; const L = drawPan(width, height, t);
       const baseR = clamp(L.panR * (items.length > 8 ? 0.13 : 0.16), 15, 30);
+      const sharedHeat = duelHeat(items, t, maxTime);
       const sorted = [...items].sort((a, b) => a.pos.y - b.pos.y);
       sorted.forEach((item) => {
         const x = L.cx + item.pos.x * L.panR; const y = L.cy + item.pos.y * L.panR;
@@ -2164,7 +2262,7 @@ window.PopcornGame = (() => {
           drawPopcorn(ctx, px, py, baseR, item, popPhase);
           drawNameTag(ctx, px, Math.min(py + baseR + 8, L.bottom - 30), item.name, width, false);
         } else {
-          drawKernel(ctx, x, y, baseR, item, heatFor(item, t), t, finished);
+          drawKernel(ctx, x, y, baseR, item, sharedHeat !== null ? sharedHeat : heatFor(item, t), t, finished);
           drawNameTag(ctx, x, Math.min(y + baseR + 8, L.bottom - 30), item.name, width, finished && item.isPayer);
         }
       });
@@ -2189,7 +2287,7 @@ window.PopcornGame = (() => {
     function stop() { cancelAnimationFrame(raf); window.removeEventListener('resize', onResize); }
     window.addEventListener('resize', onResize); setup(); return { start, stop };
   }
-  return { create, createResultImageBlob };
+  return { create, createResultImageBlob, _test: { kernelHeat, duelHeat } };
 })();
 
 </script>
@@ -2643,6 +2741,12 @@ window.PenguinGame = (() => {
       const d = (t - item.miss.time) / 0.45;
       if (Math.abs(d) < 3) r += item.miss.peak * Math.exp(-d * d);
     }
+    // Final duel: the payer's near-miss drift (see setup). Same Gaussian
+    // shape as a small miss, peaking at the last fall time.
+    if (item.finalMiss) {
+      const d = (t - item.finalMiss.time) / 0.45;
+      if (Math.abs(d) < 3) r += item.finalMiss.peak * Math.exp(-d * d);
+    }
     if (Number.isFinite(item.fallTime)) {
       const approach = clamp((t - (item.fallTime - 1.5)) / 1.5, 0, 1);
       if (approach > 0) r = lerp(r, 1.08, easeInOut(approach));
@@ -2690,7 +2794,7 @@ window.PenguinGame = (() => {
             breatheFreq: 0.5 + Math.random() * 0.4,
             breathePhase: Math.random() * Math.PI * 2,
           },
-          phase: i * 1.73, miss: null, fell: false, fellAt: null, fallDir: null, fallStart: null,
+          phase: i * 1.73, miss: null, finalMiss: null, fell: false, fellAt: null, fallDir: null, fallStart: null,
         };
       });
       // Highlight moment ("아슬아슬 버티기", STANDARDS.md 9절): one penguin
@@ -2724,6 +2828,17 @@ window.PenguinGame = (() => {
         item.miss = { time: missTime, peak: 0.95 - item.orbit.baseR };
         taken.push({ start: missTime - 0.45, end: missTime + 0.45 });
         placed += 1;
+      }
+      // Final duel (STANDARDS.md 9절): when only 2 penguins are left, the
+      // payer must not be revealed early. The last penguin to fall drifts
+      // out to the edge in its final 1.5s while the payer stays in the safe
+      // band — a visible tell. So the payer gets a near-miss drift that
+      // peaks at the last fall time: it skates out to the danger radius
+      // (0.98) and pulls back, while the other one goes over the edge.
+      const payer = items.find((item) => item.isPayer);
+      const lastFallTime = Math.max(...items.filter((item) => Number.isFinite(item.fallTime)).map((item) => item.fallTime));
+      if (payer && Number.isFinite(lastFallTime)) {
+        payer.finalMiss = { time: lastFallTime, peak: 0.98 - payer.orbit.baseR };
       }
       // Ice cracks: random polylines from near the floe centre, revealed over time.
       cracks = Array.from({ length: 5 }, (_, i) => {
