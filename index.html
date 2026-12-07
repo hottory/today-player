@@ -516,6 +516,45 @@ textarea {
 .top-title { margin: 18px 0 8px; font-size: 18px; }
 .top-list { margin: 0; padding-left: 22px; font-weight: 900; line-height: 1.55; }
 
+/* Error reporting (A안): visible but quiet. */
+.sheet-report {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  padding: 10px 11px;
+  border: 2px solid rgba(193, 18, 31, .65);
+  border-radius: 999px;
+  background: #fffdf4;
+  color: #c1121f;
+  font-size: 13px;
+  font-weight: 1000;
+  text-align: center;
+  box-shadow: 0 3px 0 rgba(59, 36, 22, .55);
+}
+.sheet-report[hidden] { display: none; }
+.error-prompt {
+  position: absolute;
+  top: 150px;
+  left: 50%;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(86%, 360px);
+  transform: translateX(-50%);
+  padding: 10px 12px;
+  border: 3px solid var(--ink);
+  border-radius: 999px;
+  background: #fff3cd;
+  font-size: 13px;
+  font-weight: 900;
+  box-shadow: 0 5px 0 rgba(59, 36, 22, .85);
+}
+.error-prompt[hidden] { display: none; }
+.error-prompt span { flex: 1 1 auto; }
+.error-prompt button { padding: 6px 10px; font-size: 13px; box-shadow: 0 2px 0 var(--ink); }
+.error-prompt button:active { transform: translateY(2px); box-shadow: none; }
+
 </style>
 </head>
 <body>
@@ -536,6 +575,12 @@ textarea {
 
     <div id="statusText" class="status-pill">참가자를 입력하고 시작하세요.
 가장 늦게 도착한 슬라임이 물주입니다.</div>
+
+    <div id="errorPrompt" class="error-prompt" hidden>
+      <span>오류가 발생했어요.</span>
+      <button id="errorReportBtn" type="button">신고하기</button>
+      <button id="errorDismissBtn" type="button" aria-label="닫기">×</button>
+    </div>
 
     <section id="resultBanner" class="result-banner" hidden>
       <span>오늘의 물주</span>
@@ -572,6 +617,7 @@ textarea {
         <h3 class="top-title">플레이 Top5</h3>
         <ol id="topList" class="top-list"></ol>
         <a class="sheet-link" href="https://blog.naver.com/yeonwoomyung" target="_blank" rel="noopener">블로그에서 게임 소개 보기 →</a>
+        <button id="reportErrorBtn" class="sheet-report" type="button" hidden>오류 신고</button>
         <p class="sheet-credit">음악 출처: "Monkeys Spinning Monkeys" Kevin MacLeod (incompetech.com) CC BY 3.0 · Very Superbeep by Shane Ivers (silvermansound.com) CC BY 4.0 · "Fluffing a Duck" Kevin MacLeod (incompetech.com) CC BY 3.0</p>
       </div>
     </section>
@@ -4839,6 +4885,22 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMAQAA
   const HUB_URL = 'https://hottory.github.io/today-player/';
   const BLOG_URL = 'https://blog.naver.com/yeonwoomyung';
   const SHARE_URL = HUB_URL;
+  // Error reporting (A안: Google Forms + Sheet, 2026-12-07 Jay 승인).
+  // REPORT_FORM_BASE is the form's public URL; REPORT_FORM_ENTRIES maps each
+  // pre-filled field to the form's entry ID (assigned when the form is created).
+  // Player names are NEVER included (no-names-off-device).
+  // Until the form URL is set, the report button stays hidden and the
+  // auto-prompt is disabled, so users never hit a dead link.
+  // TODO(form): 폼을 만든 뒤 아래 두 값을 채우면 신고 기능이 켜진다.
+  //   REPORT_FORM_BASE = 'https://docs.google.com/forms/d/e/<formId>/viewform'
+  //   REPORT_FORM_ENTRIES = { game: '<entryId>', device: '<entryId>', screen: '<entryId>', error: '<entryId>' }
+  const REPORT_FORM_BASE = '';
+  const REPORT_FORM_ENTRIES = {
+    game: '',    // 게임 (예: Game001 · 슬라임 커피레이스)
+    device: '',  // 기기·브라우저 (userAgent)
+    screen: '',  // 화면 크기 (예: 390x844)
+    error: '',   // 오류 메시지
+  };
   const params = new URLSearchParams(window.location.search);
   const requestedNo = Number(params.get('game') || 1);
   let game = window.TodayPayerGames.find((item) => item.no === requestedNo) || window.TodayPayerGames[0];
@@ -4873,6 +4935,10 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMAQAA
     closeGamesBtn: document.getElementById('closeGamesBtn'),
     gameList: document.getElementById('gameList'),
     topList: document.getElementById('topList'),
+    reportErrorBtn: document.getElementById('reportErrorBtn'),
+    errorPrompt: document.getElementById('errorPrompt'),
+    errorReportBtn: document.getElementById('errorReportBtn'),
+    errorDismissBtn: document.getElementById('errorDismissBtn'),
     bottomStack: document.querySelector('.bottom-stack'),
   };
 
@@ -5376,6 +5442,55 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMAQAA
     if (!soundOn) stopBgm();
   }
 
+  // ---- Error reporting (A안: Google Forms + Sheet) ----
+  // Pre-fills only what the hub knows (game, device, screen, error).
+  // Player names are never attached. The "무슨 일이 있었는지" and
+  // "연락처(선택)" fields are left for the user to write in the form.
+  let lastErrorMessage = '';
+  let errorPromptShown = false;
+
+  function buildReportUrl(errorMessage) {
+    if (!REPORT_FORM_BASE) return '';
+    const params = new URLSearchParams();
+    const set = (key, value) => {
+      const entry = REPORT_FORM_ENTRIES[key];
+      if (entry && value) params.set(`entry.${entry}`, value);
+    };
+    set('game', `Game${String(game.no).padStart(3, '0')} · ${game.title}`);
+    set('device', (typeof navigator !== 'undefined' && navigator.userAgent) || '');
+    set('screen', `${(typeof window !== 'undefined' && window.innerWidth) || 0}x${(typeof window !== 'undefined' && window.innerHeight) || 0}`);
+    set('error', errorMessage || '');
+    const query = params.toString();
+    return REPORT_FORM_BASE + (query ? `?${query}` : '');
+  }
+
+  function openReportForm(errorMessage) {
+    const url = buildReportUrl(errorMessage);
+    if (url) window.open(url, '_blank', 'noopener');
+  }
+
+  function showErrorPrompt(message) {
+    if (!REPORT_FORM_BASE || errorPromptShown) return;
+    errorPromptShown = true;
+    lastErrorMessage = message || '';
+    if (els.errorPrompt) els.errorPrompt.hidden = false;
+  }
+
+  function hideErrorPrompt() {
+    if (els.errorPrompt) els.errorPrompt.hidden = true;
+  }
+
+  // Catch uncaught script errors during play and offer the report form.
+  // Resource load failures (BGM/image) do not reach this handler, so the
+  // prompt only appears for real script errors. Once per page load.
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('error', (event) => {
+      const message = (event && event.message) || '알 수 없는 오류';
+      lastErrorMessage = message;
+      showErrorPrompt(message);
+    });
+  }
+
   function rosterKey(names) {
     return names.join('|');
   }
@@ -5643,6 +5758,8 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMAQAA
     syncNameUi();
     syncGameUi();
     drawIdle();
+    // The report button only appears once the Google Form URL is configured.
+    if (REPORT_FORM_BASE && els.reportErrorBtn) els.reportErrorBtn.hidden = false;
   }
 
   els.openNamesBtn.addEventListener('click', openNames);
@@ -5670,6 +5787,9 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMAQAA
   els.gamePickerBtn.addEventListener('click', openGames);
   els.closeGamesBtn.addEventListener('click', closeGames);
   els.gameSheet.querySelector('[data-close-games]').addEventListener('click', closeGames);
+  if (els.reportErrorBtn) els.reportErrorBtn.addEventListener('click', () => openReportForm(lastErrorMessage));
+  if (els.errorReportBtn) els.errorReportBtn.addEventListener('click', () => { hideErrorPrompt(); openReportForm(lastErrorMessage); });
+  if (els.errorDismissBtn) els.errorDismissBtn.addEventListener('click', hideErrorPrompt);
 
   init();
 })();
