@@ -4190,12 +4190,17 @@ window.MoleGame = (() => {
   // scene, outside the clip, so it moves with the mole). `amount` (0-1)
   // is how far it has risen out of its hole; `face` is 'calm' |
   // 'sheepish' | 'proud'; `golden` draws the golden bean; `glint` adds
-  // sparkles. The defining features: a long pointed pink snout, tiny
-  // beady eyes, whiskers, big spade-like digging paws with claws, and
-  // dark velvety fur.
+  // sparkles; `bean` (default true) draws the bean. A regular peek
+  // ("나올까 말까" hesitation) has NO bean — the mole peeks out
+  // empty-pawed, so the audience cannot learn it holds a normal bean.
+  // Only a real pop-up (and the hero's one-time fake-out peek) shows a
+  // bean. The defining features: a long pointed pink snout, tiny beady
+  // eyes, whiskers, big spade-like digging paws with claws, and dark
+  // velvety fur.
   function drawMoleBody(ctx, x, my, s, opts) {
     const o = opts || {};
     const face = o.face || 'calm';
+    const hasBean = o.bean !== false;
     ctx.save();
     if (o.dimmed) ctx.globalAlpha = 0.45;
     // Body: a stout, dark mole (a vertical oval — moles are cylindrical).
@@ -4256,30 +4261,36 @@ window.MoleGame = (() => {
       ctx.closePath(); ctx.fill(); ctx.stroke();
     }
     // Big spade-like digging paws (wide ovals, tilted outward) with
-    // three claws each. They cup the bean from the sides.
+    // three claws each. When the mole holds a bean, the paws cup it from
+    // the sides. When it peeks empty-pawed (no bean), the paws are tucked
+    // in, resting on the hole's edge as if the mole is pulling itself up.
+    const pawX = hasBean ? s * 0.48 : s * 0.35;
+    const pawY = hasBean ? s * 0.38 : s * 0.5;
     ctx.fillStyle = MOLE_FUR; ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1.5, s * 0.06);
     ctx.save();
-    ctx.translate(x - s * 0.48, my + s * 0.38); ctx.rotate(0.35);
+    ctx.translate(x - pawX, my + pawY); ctx.rotate(0.35);
     ctx.beginPath(); ctx.ellipse(0, 0, s * 0.22, s * 0.15, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.restore();
     ctx.save();
-    ctx.translate(x + s * 0.48, my + s * 0.38); ctx.rotate(-0.35);
+    ctx.translate(x + pawX, my + pawY); ctx.rotate(-0.35);
     ctx.beginPath(); ctx.ellipse(0, 0, s * 0.22, s * 0.15, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.restore();
     // Claws: three short lines at the outer edge of each paw.
     ctx.strokeStyle = '#e8dcc8'; ctx.lineWidth = Math.max(1.2, s * 0.04); ctx.lineCap = 'round';
     for (let i = -1; i <= 1; i += 1) {
       ctx.beginPath();
-      ctx.moveTo(x - s * 0.66, my + s * 0.3 + i * s * 0.07);
-      ctx.lineTo(x - s * 0.78, my + s * 0.28 + i * s * 0.07);
+      ctx.moveTo(x - pawX - s * 0.18, my + pawY - s * 0.08 + i * s * 0.07);
+      ctx.lineTo(x - pawX - s * 0.3, my + pawY - s * 0.1 + i * s * 0.07);
       ctx.stroke();
       ctx.beginPath();
-      ctx.moveTo(x + s * 0.66, my + s * 0.3 + i * s * 0.07);
-      ctx.lineTo(x + s * 0.78, my + s * 0.28 + i * s * 0.07);
+      ctx.moveTo(x + pawX + s * 0.18, my + pawY - s * 0.08 + i * s * 0.07);
+      ctx.lineTo(x + pawX + s * 0.3, my + pawY - s * 0.1 + i * s * 0.07);
       ctx.stroke();
     }
-    // The bean, held between the big paws.
-    drawBean(ctx, x, my + s * 0.36, s, o.golden, o.glint);
+    // The bean, held between the big paws — only when the mole comes out
+    // for real (or during the hero's one-time fake-out peek). A regular
+    // peek shows no bean, so the audience cannot learn it is a normal bean.
+    if (hasBean) drawBean(ctx, x, my + s * 0.36, s, o.golden, o.glint);
     ctx.restore();
   }
 
@@ -4400,13 +4411,15 @@ window.MoleGame = (() => {
           peekTimes,
           peekIndex: 0,
           peekCount: 0,
+          peekStarts: [],
+          duelPeekAt: null,
           peekHole: null, peekActive: false, peekStart: -1,
           finalHole: null,
           popped: false,
           popSoundPlayed: false,
         };
       });
-      const nearCandidates = items.filter((item) => item.popTime >= nearMissStart + 2.5);
+      const nearCandidates = items.filter((item) => item.popTime >= nearMissStart + 2.8);
       nearMissItem = nearCandidates.length
         ? nearCandidates[Math.floor(Math.random() * nearCandidates.length)]
         : null;
@@ -4460,12 +4473,18 @@ window.MoleGame = (() => {
       // moles peek (staggered by 0.6s) so the payer is not revealed. The
       // duel peek is a dedicated slot (duelPeekAt) that retries until the
       // mole is free, so it cannot be skipped by an overlapping regular
-      // peek.
+      // peek. If the mole is the hero and its special peek has not ended
+      // yet, its duel peek waits until after the special peek (so the two
+      // never overlap).
       if (prevRemaining !== 2 && remaining === 2 && !duelPeekDone && items.length > 2) {
         duelPeekDone = true;
         const rest = items.filter((item) => t < item.popTime);
         rest.forEach((item, idx) => {
-          item.duelPeekAt = t + 0.2 + idx * 0.6;
+          let dt = t + 0.2 + idx * 0.6;
+          if (item === nearMissItem && nearMissStart + NEAR_BUILD + NEAR_REVEAL > t) {
+            dt = Math.max(dt, nearMissStart + NEAR_BUILD + NEAR_REVEAL + 0.2);
+          }
+          item.duelPeekAt = dt;
         });
       }
       prevRemaining = remaining;
@@ -4486,6 +4505,12 @@ window.MoleGame = (() => {
       if (nearPeeking && !nearMissFired) {
         nearMissFired = true;
         if (nearMissItem.peekHole == null) nearMissItem.peekHole = randomEmptyHole(t);
+        // The hero's special peek IS a peek — the hero pops out of a hole
+        // and shows a bean, so it counts as hesitation (including for the
+        // last-2 duel). Record it so the duel does not need a separate
+        // peek from the hero while it is busy with the fake-out.
+        nearMissItem.peekCount += 1;
+        nearMissItem.peekStarts.push(nearMissStart);
         if (options.onTeeter) options.onTeeter(nearMissItem);
         if (options.onSparkle) options.onSparkle(nearMissItem);
       }
@@ -4528,6 +4553,7 @@ window.MoleGame = (() => {
               if (hole != null) {
                 item.peekHole = hole; item.peekActive = true; item.peekStart = t;
                 item.peekCount += 1;
+                item.peekStarts.push(t);
               }
               item.duelPeekAt = null;
             } else if (t >= item.popTime - 0.8 || item.popped) {
@@ -4549,6 +4575,7 @@ window.MoleGame = (() => {
             if (hole != null) {
               item.peekHole = hole; item.peekActive = true; item.peekStart = pt;
               item.peekCount += 1;
+              item.peekStarts.push(pt);
             }
           }
         }
@@ -4603,6 +4630,11 @@ window.MoleGame = (() => {
           face,
           golden: isPayer,
           glint: isPayer || kind === 'hero-peek',
+          // A regular peek shows NO bean (the mole peeks empty-pawed, so
+          // the audience cannot learn it holds a normal bean). Only a
+          // real pop-up — and the hero's one-time fake-out peek — shows
+          // a bean.
+          bean: kind !== 'peek',
           dimmed: Boolean(nearPeeking && item !== nearMissItem),
         });
         ctx.restore();
