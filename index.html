@@ -2431,7 +2431,13 @@ window.OctopusGame = (() => {
     grad.addColorStop(0, '#c9a7ff'); grad.addColorStop(1, '#8b5cf6');
     ctx.fillStyle = grad; ctx.strokeStyle = ink; ctx.lineWidth = Math.max(3, r * 0.1);
     ctx.beginPath(); ctx.arc(x, y, r, Math.PI, 0); ctx.quadraticCurveTo(x + r * 0.9, y + r * 0.55, x + r * 0.45, y + r * 0.62); ctx.quadraticCurveTo(x, y + r * 0.9, x - r * 0.45, y + r * 0.62); ctx.quadraticCurveTo(x - r * 0.9, y + r * 0.55, x - r, y); ctx.closePath(); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x - r * 0.32, y - r * 0.08, r * 0.2, 0, Math.PI * 2); ctx.arc(x + r * 0.32, y - r * 0.08, r * 0.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    // The eyes: two white circles with dark pupils. Each eye is drawn in
+    // its own path — if both arcs go in one path, the canvas connects
+    // them with a straight line and the stroke draws it, which looked
+    // like a glasses bridge cutting across the right eye (2026-12-07).
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = ink; ctx.lineWidth = Math.max(3, r * 0.1);
+    ctx.beginPath(); ctx.arc(x - r * 0.32, y - r * 0.08, r * 0.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x + r * 0.32, y - r * 0.08, r * 0.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.fillStyle = ink; ctx.beginPath(); ctx.arc(x - r * 0.3, y - r * 0.06, surprised ? r * 0.12 : r * 0.09, 0, Math.PI * 2); ctx.arc(x + r * 0.34, y - r * 0.06, surprised ? r * 0.12 : r * 0.09, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = ink; ctx.lineWidth = Math.max(2, r * 0.08); ctx.beginPath();
     if (surprised) { ctx.arc(x, y + r * 0.3, r * 0.13, 0, Math.PI * 2); } else { ctx.arc(x, y + r * 0.28, r * 0.24, 0.15 * Math.PI, 0.85 * Math.PI); }
