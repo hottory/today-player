@@ -3582,13 +3582,27 @@ window.BalloonGame = (() => {
     ctx.restore();
   }
 
+  // A teardrop (pointed top, round bottom) with a white highlight, so it
+  // reads as a wet tear even on a blue balloon.
+  function drawTear(ctx, x, y, r) {
+    ctx.fillStyle = '#2b7de9'; ctx.strokeStyle = ink; ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(x, y - r);
+    ctx.quadraticCurveTo(x + r * 0.7, y + r * 0.2, x, y + r * 0.8);
+    ctx.quadraticCurveTo(x - r * 0.7, y + r * 0.2, x, y - r);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.arc(x - r * 0.3, y + r * 0.1, r * 0.25, 0, Math.PI * 2); ctx.fill();
+  }
+
   // A cute balloon: a round body with a shine, a face that changes with
   // its state, a knot, and a wavy string with a name tag. `swell` scales
   // the body (telegraph); `throb` is a small scale oscillation (the
   // "울그락불그락" throb when highly swollen); `flush` (0-1) blends the
   // body toward red; `face` is 'calm' | 'uneasy' | 'nervous' | 'panic' |
-  // 'relieved' | 'crying'; `wobble` is a sideways sway in pixels. The
-  // payer cries (it has to pay) — no crown, no happy smile.
+  // 'relieved' | 'crying'; `wobble` is a sideways sway in pixels; `t` is
+  // the game time (for the dripping tears). The payer cries (it has to
+  // pay) — no crown, no happy smile.
   function drawBalloon(ctx, x, y, s, color, name, opts) {
     const o = opts || {};
     const swell = o.swell || 0;
@@ -3630,23 +3644,29 @@ window.BalloonGame = (() => {
     // pay). The eyes grow continuously with the swell, so the change is
     // gradual even inside one face state.
     if (face === 'crying') {
-      // Downturned "ㅠㅠ" eyes (closed, squeezed shut).
-      ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1.6, s * 0.06); ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.arc(-s * 0.28, -s * 0.12, s * 0.13, Math.PI * 0.15, Math.PI * 0.85); ctx.stroke();
-      ctx.beginPath(); ctx.arc(s * 0.28, -s * 0.12, s * 0.13, Math.PI * 0.15, Math.PI * 0.85); ctx.stroke();
-      // Tears: blue teardrops under each eye.
-      ctx.fillStyle = '#62b6ff'; ctx.strokeStyle = ink; ctx.lineWidth = 1.5;
+      const tt = o.t || 0;
+      // Sad eyebrows: two thick lines slanting down toward the center —
+      // the clearest "I lost" cue.
+      ctx.strokeStyle = ink; ctx.lineWidth = Math.max(2, s * 0.08); ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(-s * 0.48, -s * 0.46); ctx.lineTo(-s * 0.16, -s * 0.3); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(s * 0.48, -s * 0.46); ctx.lineTo(s * 0.16, -s * 0.3); ctx.stroke();
+      // Squeezed-shut crying eyes: thick, deeply downturned arcs.
+      ctx.lineWidth = Math.max(2, s * 0.08);
+      ctx.beginPath(); ctx.arc(-s * 0.28, -s * 0.1, s * 0.16, Math.PI * 0.1, Math.PI * 0.9); ctx.stroke();
+      ctx.beginPath(); ctx.arc(s * 0.28, -s * 0.1, s * 0.16, Math.PI * 0.1, Math.PI * 0.9); ctx.stroke();
+      // Streaming tears: a big drop at each eye, a streak down the cheek,
+      // and a falling drop that drips (animated by the game time, two
+      // phases so there is always a tear falling).
       [-s * 0.28, s * 0.28].forEach((ex) => {
-        const ty = s * 0.02;
-        ctx.beginPath();
-        ctx.moveTo(ex, ty - s * 0.12);
-        ctx.quadraticCurveTo(ex + s * 0.09, ty + s * 0.02, ex, ty + s * 0.1);
-        ctx.quadraticCurveTo(ex - s * 0.09, ty + s * 0.02, ex, ty - s * 0.12);
-        ctx.closePath(); ctx.fill(); ctx.stroke();
+        drawTear(ctx, ex, s * 0.08, s * 0.14);
+        ctx.strokeStyle = '#2b7de9'; ctx.lineWidth = Math.max(1.5, s * 0.05); ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(ex, s * 0.2); ctx.lineTo(ex, s * 0.42); ctx.stroke();
+        const drip = ((tt * 0.35 + (ex > 0 ? 0.5 : 0)) % 1) * s * 0.4;
+        drawTear(ctx, ex, s * 0.22 + drip, s * 0.11);
       });
-      // A frown (a downturned mouth).
-      ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1.4, s * 0.055); ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.arc(0, s * 0.26, s * 0.14, Math.PI * 0.15, Math.PI * 0.85); ctx.stroke();
+      // A big, deep frown.
+      ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1.8, s * 0.07); ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(0, s * 0.34, s * 0.18, Math.PI * 0.1, Math.PI * 0.9); ctx.stroke();
     } else if (face === 'relieved') {
       // Closed happy eyes: two upward arcs ("^^").
       ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1.6, s * 0.06); ctx.lineCap = 'round';
@@ -3979,7 +3999,7 @@ window.BalloonGame = (() => {
           wobble = Math.sin(t * 6 + item.phase) * s * 0.05 * totalSwell;
         }
         drawBalloon(ctx, cell.x + swayX, cell.y + bobY, s, item.color, item.name, {
-          swell: totalSwell, wobble, face, flush, throb,
+          swell: totalSwell, wobble, face, flush, throb, t,
           dimmed: Boolean(nearBuilding && item !== nearMissItem),
         });
         // The sigh puff, next to the hero while it exhales.
