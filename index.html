@@ -2918,7 +2918,6 @@ window.CatGame = (() => {
   const maxTime = 9.2;
   const bigNearMissDuration = 0.9;
   const popDuration = 0.45;
-  const telegraphBefore = 0.7;
 
   function clamp(v, min, max) { return Math.min(max, Math.max(min, v)); }
   function lerp(a, b, t) { return a + (b - a) * t; }
@@ -3054,25 +3053,27 @@ window.CatGame = (() => {
     ctx.restore();
   }
 
-  // Cardboard box. openAmount 0 = lid shut, 1 = flaps flung open.
-  // Drawn in two parts so the cat can sit between back and front.
+  // Cardboard box. The top slab IS the lid: one panel hinged at the top
+  // edge that flips up and back when the box opens. No separate flaps —
+  // they crowded the ears and made the box look bulky. Drawn in two parts
+  // so the cat can sit between back and front.
   function drawBoxBack(ctx, x, y, w, h, openAmount) {
+    const lidH = h * 0.3;
+    const top = y - h / 2;
     ctx.save();
+    // Body.
     ctx.fillStyle = '#d9a066'; ctx.strokeStyle = ink; ctx.lineWidth = 3;
-    roundedRect(ctx, x - w / 2, y - h / 2, w, h, 8); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,.16)';
-    ctx.fillRect(x - w / 2 + 4, y - h / 2 + 4, w - 8, h * 0.16);
-    // Lid flaps hinged at the top edge.
-    const flapH = h * 0.34;
-    const openAngle = openAmount * 1.9;
-    ctx.fillStyle = '#c68b4e';
+    roundedRect(ctx, x - w / 2, top, w, h, 8); ctx.fill(); ctx.stroke();
+    // Dark interior, revealed as the lid opens (the lid covers it shut).
+    ctx.fillStyle = '#7c4a21';
+    roundedRect(ctx, x - w / 2 + 5, top + 3, w - 10, lidH - 2, 4); ctx.fill();
+    // Lid slab, hinged at the top edge, flipping up and back.
     ctx.save();
-    ctx.translate(x - w / 4, y - h / 2); ctx.rotate(-openAngle);
-    roundedRect(ctx, -w / 4, -flapH, w / 2, flapH, 5); ctx.fill(); ctx.stroke();
-    ctx.restore();
-    ctx.save();
-    ctx.translate(x + w / 4, y - h / 2); ctx.rotate(openAngle);
-    roundedRect(ctx, -w / 4, -flapH, w / 2, flapH, 5); ctx.fill(); ctx.stroke();
+    ctx.translate(x, top); ctx.rotate(openAmount * 2.1);
+    ctx.fillStyle = '#c68b4e'; ctx.strokeStyle = ink; ctx.lineWidth = 3;
+    roundedRect(ctx, -w / 2, 0, w, lidH, 6); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = 'rgba(59,36,22,.18)';
+    ctx.fillRect(-7, 0, 14, lidH);
     ctx.restore();
     ctx.restore();
   }
@@ -3143,16 +3144,24 @@ window.CatGame = (() => {
     return 0;
   }
 
-  // Wobble 0..1: telegraph before the box opens, small fake wobbles that
-  // open nothing, and the big near-miss wobble.
-  function wobbleAmount(item, t) {
-    if (Number.isFinite(item.revealTime) && t >= item.revealTime - telegraphBefore && t < item.revealTime) return 1;
-    if (item.bigNearMiss && t >= item.bigNearMiss.start && t < item.bigNearMiss.start + bigNearMissDuration) return 1;
-    if (item.smallWobble && t >= item.smallWobble.start && t < item.smallWobble.start + 0.9) {
-      return 0.7 * Math.sin(((t - item.smallWobble.start) / 0.9) * Math.PI);
+  // Wobble 0..1. The telegraph before a box opens has a VARIABLE length
+  // (0.5-1.8s): a box that shakes for a long time without opening builds
+  // more tension, and its shake ramps up as the opening approaches.
+  // Fake wobbles (which open nothing) also vary in length (0.6-1.6s).
+  // When only 2 cats are left, BOTH wobble — otherwise the still box
+  // would give away which one is the payer.
+  function wobbleAmount(item, t, remaining) {
+    if (remaining === 2 && t < item.revealTime) return 1;
+    if (Number.isFinite(item.revealTime) && t >= item.revealTime - item.telegraphDuration && t < item.revealTime) {
+      const progress = (t - (item.revealTime - item.telegraphDuration)) / item.telegraphDuration;
+      return 0.5 + 0.5 * progress;
     }
-    if (item.extraWobble && t >= item.extraWobble.start && t < item.extraWobble.start + 0.9) {
-      return 0.7 * Math.sin(((t - item.extraWobble.start) / 0.9) * Math.PI);
+    if (item.bigNearMiss && t >= item.bigNearMiss.start && t < item.bigNearMiss.start + bigNearMissDuration) return 1;
+    if (item.smallWobble && t >= item.smallWobble.start && t < item.smallWobble.start + item.smallWobble.duration) {
+      return 0.7 * Math.sin(((t - item.smallWobble.start) / item.smallWobble.duration) * Math.PI);
+    }
+    if (item.extraWobble && t >= item.extraWobble.start && t < item.extraWobble.start + item.extraWobble.duration) {
+      return 0.7 * Math.sin(((t - item.extraWobble.start) / item.extraWobble.duration) * Math.PI);
     }
     return 0;
   }
@@ -3177,6 +3186,7 @@ window.CatGame = (() => {
         return {
           name, rank, isPayer,
           revealTime: isPayer ? Infinity : clamp(revealTime, 1.0, 8.45),
+          telegraphDuration: 0.5 + Math.random() * 1.3,
           color: CAT_COLORS[i % CAT_COLORS.length], phase: i * 1.73,
           smallWobble: null, extraWobble: null, bigNearMiss: null,
           revealed: false, revealedAt: null,
@@ -3190,12 +3200,12 @@ window.CatGame = (() => {
           const starts = [];
           for (let k = 0; k < wobbleCount; k += 1) starts.push(2 + Math.random() * 5);
           starts.sort((a, b) => a - b);
-          item.smallWobble = { start: starts[0], fired: false };
-          item.extraWobble = starts.length > 1 ? { start: starts[1], fired: false } : null;
+          item.smallWobble = { start: starts[0], duration: 0.6 + Math.random() * 1.0, fired: false };
+          item.extraWobble = starts.length > 1 ? { start: starts[1], duration: 0.6 + Math.random() * 1.0, fired: false } : null;
         } else if (item.revealTime > 2.4) {
           const lo = Math.max(0.5, item.revealTime - 3.5);
-          const hi = item.revealTime - telegraphBefore - 0.8;
-          if (hi > lo) item.smallWobble = { start: lo + Math.random() * (hi - lo), fired: false };
+          const hi = item.revealTime - item.telegraphDuration - 0.8;
+          if (hi > lo) item.smallWobble = { start: lo + Math.random() * (hi - lo), duration: 0.6 + Math.random() * 1.0, fired: false };
         }
       });
       // Highlight moment ("아슬아슬 들킬 뻔", STANDARDS.md 9절): one box
@@ -3215,7 +3225,7 @@ window.CatGame = (() => {
       resize(); drawScene(0);
     }
 
-    function computeDraw(item, t, L, nearMissing) {
+    function computeDraw(item, t, L, nearMissing, remaining) {
       const boxW = L.boxW; const boxH = L.boxH;
       const cell = L.cells[items.indexOf(item)];
       if (!finished && !item.revealed && Number.isFinite(item.revealTime) && t >= item.revealTime) {
@@ -3230,7 +3240,7 @@ window.CatGame = (() => {
       let dimmed = false;
       if (nearMissing && item !== bigNearMissItem && t < item.revealTime) { tP = bigNearMissStart; dimmed = true; }
       const r = boxW * 0.3;
-      const wobble = wobbleAmount(item, tP);
+      const wobble = wobbleAmount(item, tP, remaining);
       const tilt = wobble > 0 ? Math.sin(tP * 22) * 0.05 * wobble : 0;
       const pop = popAmount(item, tP);
       const lid = lidAmount(item, tP);
@@ -3269,16 +3279,9 @@ window.CatGame = (() => {
         ctx.fillText('⚡ 아슬아슬!', width / 2, L.top - 13);
       }
 
-      // "들켰다!" mark right after a box opens.
-      if (lastRevealItem && t - lastRevealAt >= 0 && t - lastRevealAt < 0.8) {
-        const cell = L.cells[items.indexOf(lastRevealItem)];
-        ctx.fillStyle = '#e63946'; ctx.font = '1000 20px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText('들켰다!', cell.x, cell.y - L.boxH / 2 - 26);
-      }
-
       // Boxes in y order so lower rows sit in front. Per box: back, cat,
       // front, then the name label on the front in a second pass.
-      const draws = items.map((item) => computeDraw(item, t, L, nearMissing));
+      const draws = items.map((item) => computeDraw(item, t, L, nearMissing, remaining));
       draws.sort((a, b) => a.y - b.y);
       draws.forEach((d) => {
         ctx.save();
@@ -3303,6 +3306,17 @@ window.CatGame = (() => {
       draws.forEach((d) => {
         drawNameLabel(ctx, d.x, d.y + d.boxH * 0.02, d.item.name, finished && d.item.isPayer);
       });
+      // "살았다!" mark right after a box opens — being found means surviving
+      // (not paying). Drawn last, on top of everything, with a pill
+      // background so no other box can hide it.
+      if (lastRevealItem && t - lastRevealAt >= 0 && t - lastRevealAt < 0.8) {
+        const cell = L.cells[items.indexOf(lastRevealItem)];
+        const markX = cell.x; const markY = cell.y - L.boxH / 2 - 30;
+        ctx.fillStyle = 'rgba(255,253,244,.96)'; ctx.strokeStyle = ink; ctx.lineWidth = 2.5;
+        roundedRect(ctx, markX - 46, markY - 16, 92, 32, 16); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#e63946'; ctx.font = '1000 18px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('살았다!', markX, markY + 1);
+      }
       if (finished) {
         const payer = items.find((item) => item.isPayer);
         if (payer) {
