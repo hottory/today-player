@@ -239,6 +239,14 @@ body {
   letter-spacing: .04em;
 }
 .result-cta { white-space: nowrap; }
+.result-blog {
+  display: block;
+  margin-top: 8px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 800;
+  text-decoration: underline;
+}
 .sheet-link {
   display: block;
   margin-top: 16px;
@@ -533,7 +541,8 @@ textarea {
       <span>오늘의 물주</span>
       <strong id="payerName"></strong>
       <small id="resultMeta"></small>
-      <a class="result-cta" href="https://blog.naver.com/yeonwoomyung" target="_blank" rel="noopener"><span class="click-text">CLICK</span> 다른 게임도 해보세요 →</a>
+      <a class="result-cta" href="https://hottory.github.io/today-player/" target="_blank" rel="noopener"><span class="click-text">CLICK</span> 다른 게임도 해보세요 →</a>
+      <a class="result-blog" href="https://blog.naver.com/yeonwoomyung" target="_blank" rel="noopener">블로그에서 게임 이야기 보기 →</a>
     </section>
 
     <nav class="controls" aria-label="게임 조작">
@@ -544,7 +553,7 @@ textarea {
     <div class="bottom-stack">
       <div class="promo-bar">
         <span>오늘의 물주 · 7가지 게임</span>
-        <a href="https://blog.naver.com/yeonwoomyung" target="_blank" rel="noopener">전체 게임 보기 →</a>
+        <a href="https://hottory.github.io/today-player/" target="_blank" rel="noopener">전체 게임 보기 →</a>
       </div>
       <p class="credit" id="creditLine">♪ BGM: "Monkeys Spinning Monkeys" · Kevin MacLeod · CC BY</p>
     </div>
@@ -4819,16 +4828,17 @@ window.PayerBgmData='data:audio/mpeg;base64,SUQzBAAAAAADdFRJVDIAAAAaAAADTW9ua2V5
 
 </script>
   <script>
-window.PayerQrData = 'data:image/png;base64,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';
+window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMAQAAAADhQqjnAAACUElEQVR4nO2cUY4cIQxEq6L+hxvs/Y+VG8AJKh8YGuavd5TEk5S1ajXTPM1YsgyU3UvhofUfTwnAiBEjRn4fAmnLZEVqQFHcSyiK4T0hrS9GciIXAJQ2BgQICNB5v09I7IuR1AhJVgBAUdx3SiL5OiG9L0ayI51q21WaofW3f5iRT0Wul7F6BYDSWMRYHN//FiP/MxIxdm/riwigc2zDWBpfJuT1xUhipHMYAFaMs+SxRG4TsvtiJB1y4chRQKc6MU+U49Gp06b1xUhOBEMEGxZqWBEANahN9WzoZoBkfczIU7sAROLqdc9XnFcB6Ix92p/7YUb+GeTCFk4sDf04So6oG2fMGYFpfTGSE0Esky3u49O5aK5H28y0vhjJi7CCFWpgjUBa2YwV/IpgG8PkvhjJh0TuGtv7kbXW32GzXO48ZuSpRYxpPzlGgEXg7adLr5VGnpumYYs0APd+TLPhZ3ziGDPy0O7EtbWNrc1/qGdzgvOYkecI9kbEFVHHddiKQMeYkWd2AVE/Uq+cvYhTlaWWNtsp9ygaeSeP4Vgl97rSKipZHzPy/loJbPuu7YAJeK008m1kS1DbVh+Y0VVuAdZ5zMg7+lhY2dSw8bThznI+Vxr5NnLqFaOudCgYDSjST7qWZOQ5Er3WxP2CG17a+EftslPR3pPWFyOfg3SiCJ2jVr66L/zum5F38thtRSyNs+9CvWp1lI0XSfL6YiQ1clQqO9fOn19TLgPmiyTZfTGSDAmdf43vftdeNfR/gKXpfpTWFyM5Efp/QxkxYuTDkV/srdfS7SEiaQAAAABJRU5ErkJggg==';
 
 </script>
   <script>
 (() => {
-  // Hub is not deployed yet (GitHub Pages 404): every user-facing link uses the
-  // blog until deployment, then flip SHARE_URL to HUB_URL.
-  const HUB_URL = 'https://hottory.github.io/today-payer';
+  // Hub is live (GitHub Pages): every user-facing link uses the hub so
+  // recipients can play immediately. The blog link stays visible in the
+  // game picker sheet and the result banner.
+  const HUB_URL = 'https://hottory.github.io/today-player/';
   const BLOG_URL = 'https://blog.naver.com/yeonwoomyung';
-  const SHARE_URL = BLOG_URL;
+  const SHARE_URL = HUB_URL;
   const params = new URLSearchParams(window.location.search);
   const requestedNo = Number(params.get('game') || 1);
   let game = window.TodayPayerGames.find((item) => item.no === requestedNo) || window.TodayPayerGames[0];
