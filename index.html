@@ -3468,8 +3468,8 @@ window.CatGame = (() => {
   <script>
 // Day006 Balloon Party (replaces the turtle, 2026-12-07 Jay decision).
 // Balloons float in a bright sky and pop one by one in the locked draw
-// order. The last balloon never pops — it stays, gets a crown and a
-// "물주" stamp, and does a happy bounce. That is the payer.
+// order. The last balloon never pops — it stays, cries (it has to pay),
+// and gets a "물주" stamp. That is the payer.
 // The balloon is a single round body with a cute face — one simple shape,
 // so it draws cleanly and prettily. The face and the color are the drama:
 // as a balloon approaches its pop it swells bigger, its face goes from a
@@ -3587,7 +3587,8 @@ window.BalloonGame = (() => {
   // the body (telegraph); `throb` is a small scale oscillation (the
   // "울그락불그락" throb when highly swollen); `flush` (0-1) blends the
   // body toward red; `face` is 'calm' | 'uneasy' | 'nervous' | 'panic' |
-  // 'relieved' | 'happy'; `wobble` is a sideways sway in pixels.
+  // 'relieved' | 'crying'; `wobble` is a sideways sway in pixels. The
+  // payer cries (it has to pay) — no crown, no happy smile.
   function drawBalloon(ctx, x, y, s, color, name, opts) {
     const o = opts || {};
     const swell = o.swell || 0;
@@ -3624,16 +3625,35 @@ window.BalloonGame = (() => {
     // Face. The eyes and mouth change with the state: calm (a smile),
     // uneasy (a tighter, smaller smile), nervous (wide eyes, a flat
     // mouth), panic (very wide eyes, an "o" mouth, a sweat drop),
-    // relieved (closed happy eyes, a soft smile), happy (closed happy
-    // eyes, a big smile — the payer). The eyes grow continuously with
-    // the swell, so the change is gradual even inside one face state.
-    if (face === 'relieved' || face === 'happy') {
+    // relieved (closed happy eyes, a soft smile — after the sigh), crying
+    // (downturned "ㅠㅠ" eyes, tears, a frown — the payer, who has to
+    // pay). The eyes grow continuously with the swell, so the change is
+    // gradual even inside one face state.
+    if (face === 'crying') {
+      // Downturned "ㅠㅠ" eyes (closed, squeezed shut).
+      ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1.6, s * 0.06); ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(-s * 0.28, -s * 0.12, s * 0.13, Math.PI * 0.15, Math.PI * 0.85); ctx.stroke();
+      ctx.beginPath(); ctx.arc(s * 0.28, -s * 0.12, s * 0.13, Math.PI * 0.15, Math.PI * 0.85); ctx.stroke();
+      // Tears: blue teardrops under each eye.
+      ctx.fillStyle = '#62b6ff'; ctx.strokeStyle = ink; ctx.lineWidth = 1.5;
+      [-s * 0.28, s * 0.28].forEach((ex) => {
+        const ty = s * 0.02;
+        ctx.beginPath();
+        ctx.moveTo(ex, ty - s * 0.12);
+        ctx.quadraticCurveTo(ex + s * 0.09, ty + s * 0.02, ex, ty + s * 0.1);
+        ctx.quadraticCurveTo(ex - s * 0.09, ty + s * 0.02, ex, ty - s * 0.12);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+      });
+      // A frown (a downturned mouth).
+      ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1.4, s * 0.055); ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(0, s * 0.26, s * 0.14, Math.PI * 0.15, Math.PI * 0.85); ctx.stroke();
+    } else if (face === 'relieved') {
       // Closed happy eyes: two upward arcs ("^^").
       ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1.6, s * 0.06); ctx.lineCap = 'round';
       ctx.beginPath(); ctx.arc(-s * 0.28, -s * 0.1, s * 0.13, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
       ctx.beginPath(); ctx.arc(s * 0.28, -s * 0.1, s * 0.13, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
-      // A soft (relieved) or big (happy) smile.
-      ctx.beginPath(); ctx.arc(0, s * 0.08, face === 'happy' ? s * 0.18 : s * 0.14, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+      // A soft, relieved smile.
+      ctx.beginPath(); ctx.arc(0, s * 0.08, s * 0.14, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
     } else {
       const eyeR = s * lerp(0.12, 0.16, clamp(swell, 0, 1));
       ctx.fillStyle = ink;
@@ -3669,16 +3689,6 @@ window.BalloonGame = (() => {
     ctx.fillStyle = `rgba(255,80,110,${0.5 + flush * 0.4})`;
     ctx.beginPath(); ctx.arc(-s * 0.48, s * 0.12, s * 0.09, 0, Math.PI * 2); ctx.fill();
     ctx.beginPath(); ctx.arc(s * 0.48, s * 0.12, s * 0.09, 0, Math.PI * 2); ctx.fill();
-    // Crown for the payer (the last balloon).
-    if (o.crown) {
-      ctx.fillStyle = '#ffd166'; ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1.5, s * 0.06);
-      ctx.beginPath();
-      ctx.moveTo(-s * 0.42, -s * 0.98); ctx.lineTo(-s * 0.42, -s * 1.28); ctx.lineTo(-s * 0.2, -s * 1.1);
-      ctx.lineTo(0, -s * 1.38); ctx.lineTo(s * 0.2, -s * 1.1); ctx.lineTo(s * 0.42, -s * 1.28); ctx.lineTo(s * 0.42, -s * 0.98);
-      ctx.closePath(); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#e63946';
-      ctx.beginPath(); ctx.arc(0, -s * 1.08, s * 0.06, 0, Math.PI * 2); ctx.fill();
-    }
     ctx.restore();
   }
 
@@ -3747,8 +3757,8 @@ window.BalloonGame = (() => {
       ctx.fillText('오늘의 물주', 360, 84);
       ctx.font = '1000 34px system-ui, sans-serif';
       ctx.fillText(title, 360, 140);
-      // The payer balloon, crowned, floating in the sky.
-      drawBalloon(ctx, 360, 380, 78, '#ff9fbe', payerName, { crown: true, face: 'happy' });
+      // The payer balloon, crying, floating in the sky.
+      drawBalloon(ctx, 360, 380, 78, '#ff9fbe', payerName, { face: 'crying' });
       ctx.fillStyle = '#e63946'; ctx.font = '1000 34px system-ui, sans-serif';
       ctx.fillText('마지막 풍선!', 360, 560);
       ctx.fillStyle = '#3b2416'; ctx.font = '1000 40px system-ui, sans-serif';
@@ -3942,9 +3952,9 @@ window.BalloonGame = (() => {
         const totalSwell = Math.max(swell, fakeSwell, heroSwell);
         // The face follows the swell (calm -> uneasy -> nervous -> panic),
         // except the near-miss hero (panic, then relieved) and the payer
-        // (happy).
+        // (crying — it has to pay).
         const isPayer = item.isPayer && remaining === 1;
-        const face = isPayer ? 'happy'
+        const face = isPayer ? 'crying'
           : heroFace || faceFor(totalSwell);
         // The color flushes red as the balloon swells. When it is highly
         // swollen (>= 0.8) the red does not sit still — it throbs
@@ -3970,7 +3980,6 @@ window.BalloonGame = (() => {
         }
         drawBalloon(ctx, cell.x + swayX, cell.y + bobY, s, item.color, item.name, {
           swell: totalSwell, wobble, face, flush, throb,
-          crown: isPayer,
           dimmed: Boolean(nearBuilding && item !== nearMissItem),
         });
         // The sigh puff, next to the hero while it exhales.
@@ -3978,8 +3987,8 @@ window.BalloonGame = (() => {
           drawSighPuff(ctx, cell.x + s * 1.1, cell.y - s * 0.9, s);
         }
       });
-      // The payer's moment: when only one balloon is left it gets a crown
-      // (drawn above) and a "물주" stamp below it.
+      // The payer's moment: when only one balloon is left it cries (it has
+      // to pay) and gets a "물주" stamp below it.
       if (finished) {
         const payer = items.find((item) => item.isPayer);
         if (payer) {
@@ -4031,7 +4040,7 @@ window.BalloonGame = (() => {
     return { start, stop, get _items() { return items; } };
   }
 
-  return { create, createResultImageBlob, _test: { layout, swellAmount, mixColor, faceFor, flickerAt } };
+  return { create, createResultImageBlob, _test: { layout, swellAmount, mixColor, faceFor, flickerAt, drawBalloon } };
 })();
 
 </script>
