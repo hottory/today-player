@@ -3523,6 +3523,17 @@ window.TodayPayerGames = [
     create(canvas, options) { return window.CatGame.create(canvas, options); },
     createResultImageBlob(payload) { return window.CatGame.createResultImageBlob(payload); },
   },
+  {
+    id: 'day006-turtle-delivery',
+    day: 6,
+    title: '거북이 택배 대소동',
+    credit: '♪ BGM: ChipStep · Shane Ivers · CC BY',
+    bgmFile: 'audio/chipstep.mp3',
+    rule: 'last',
+    ruleLabel: '엉뚱한 택배를 든 거북이가 물주입니다.',
+    create(canvas, options) { return window.TurtleGame.create(canvas, options); },
+    createResultImageBlob(payload) { return window.TurtleGame.createResultImageBlob(payload); },
+  },
 ];
 
 </script>
@@ -3905,6 +3916,43 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMCAIA
     noise.start(now); noise.stop(now + 0.18);
   }
 
+  // Turtle shortcut: a quick whoosh + a bright ding ("지름길!").
+  function playShortcutSound() {
+    const ctx = ensureAudio();
+    if (!ctx || !soundOn) return;
+    const now = ctx.currentTime + 0.01;
+    const noise = ctx.createBufferSource();
+    noise.buffer = getNoiseBuffer(ctx);
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass'; band.Q.value = 1.0;
+    band.frequency.setValueAtTime(500, now);
+    band.frequency.exponentialRampToValueAtTime(2400, now + 0.28);
+    const noiseGain = ctx.createGain();
+    noiseGain.gain.setValueAtTime(0.0001, now);
+    noiseGain.gain.exponentialRampToValueAtTime(0.14, now + 0.08);
+    noiseGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.32);
+    noise.connect(band).connect(noiseGain).connect(ctx.destination);
+    noise.start(now); noise.stop(now + 0.34);
+    playTone(1318.5, now + 0.22, 0.18, 'triangle', 0.12);
+  }
+
+  // Turtle wrong package: a comedic "boing" (descending womp).
+  function playWrongPackageSound() {
+    const ctx = ensureAudio();
+    if (!ctx || !soundOn) return;
+    const now = ctx.currentTime + 0.01;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(140, now + 0.4);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.2, now + 0.05);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now); osc.stop(now + 0.47);
+  }
+
   function playCountdownBeep(number) {
     const ctx = ensureAudio();
     if (!ctx || !soundOn) return;
@@ -4063,6 +4111,8 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMCAIA
       onTeeter: playTeeterSound,
       onTouch: playTapSound,
       onFake: playFakeSound,
+      onShortcut: playShortcutSound,
+      onWrongPackage: playWrongPackageSound,
       onRaceStart: () => {
         raceStarted = true;
         els.statusText.textContent = `게임 중입니다.\n${game.ruleLabel}`;
