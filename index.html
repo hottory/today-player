@@ -4891,15 +4891,20 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMAQAA
   // Player names are NEVER included (no-names-off-device).
   // Until the form URL is set, the report button stays hidden and the
   // auto-prompt is disabled, so users never hit a dead link.
-  // TODO(form): 폼을 만든 뒤 아래 두 값을 채우면 신고 기능이 켜진다.
-  //   REPORT_FORM_BASE = 'https://docs.google.com/forms/d/e/<formId>/viewform'
-  //   REPORT_FORM_ENTRIES = { game: '<entryId>', device: '<entryId>', screen: '<entryId>', error: '<entryId>' }
-  const REPORT_FORM_BASE = '';
+  // 폼 연결 완료 (2026-12-07): 폼 "오늘의 물주 오류 신고"
+  // (formId 1MPZ-1iOtfFKviC48jrvPROdgKBgD-wuyhdBAH_0fRxg).
+  // entry ID는 폼 공개 페이지의 FB_PUBLIC_LOAD_DATA_에서 확인했고
+  // 사전 채움 URL로 직접 검증함.
+  // ⚠️ 응답 시트 연결은 아직 수동 단계: 폼 응답 탭에서 "시트에 연결" →
+  // 기존 스프레드시트 "오늘의 물주 오류 신고 응답"
+  // (ID 1xolzy2crztqIq7kw-qo1eZD2_3hUqo_0fUlFSMzQDXc) 선택.
+  // 연결 전까지는 크론(today-payer-error-report-check)이 조용히 종료됨.
+  const REPORT_FORM_BASE = 'https://docs.google.com/forms/d/e/1FAIpQLSfCw4iFcGbP3OfG4PN9pPgiNQqngAS1YK5Tz4ngAUwfmHRdCw/viewform';
   const REPORT_FORM_ENTRIES = {
-    game: '',    // 게임 (예: Game001 · 슬라임 커피레이스)
-    device: '',  // 기기·브라우저 (userAgent)
-    screen: '',  // 화면 크기 (예: 390x844)
-    error: '',   // 오류 메시지
+    game: '580063226',    // 게임 (예: Game001 · 슬라임 커피레이스)
+    device: '1750218180',  // 기기·브라우저 (userAgent)
+    screen: '236962856',  // 화면 크기 (예: 390x844)
+    error: '1374160645',   // 오류 메시지
   };
   const params = new URLSearchParams(window.location.search);
   const requestedNo = Number(params.get('game') || 1);
