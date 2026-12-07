@@ -3299,6 +3299,7 @@ window.TodayPayerGames = [
     title: '팝콘 팡팡',
     credit: '♪ BGM: Very Superbeep · Shane Ivers · CC BY',
     bgmFile: 'audio/very-superbeep.mp3',
+    bgmVolume: 0.35,
     rule: 'last',
     ruleLabel: '마지막까지 안 터진 알갱이가 물주입니다.',
     create(canvas, options) { return window.PopcornGame.create(canvas, options); },
@@ -3460,7 +3461,7 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMCAIA
     if (!bgmAudio) {
       bgmAudio = new Audio();
       bgmAudio.loop = true;
-      bgmAudio.volume = 0.45;
+      bgmAudio.volume = game.bgmVolume ?? 0.45;
       bgmAudio.addEventListener('error', () => {
         // Single-file copies have no audio/ folder: fall back to embedded Monkeys.
         // Never play here: the old fallback played during the countdown.
