@@ -129,13 +129,13 @@ body {
 
 .status-pill {
   position: absolute;
-  top: 78px;
+  top: 76px;
   left: 12px;
   z-index: 3;
   display: flex;
   align-items: center;
   max-width: calc(100% - 24px);
-  padding: 8px 11px;
+  padding: 6px 11px;
   border: 2px solid rgba(59, 36, 22, .85);
   border-radius: 24px;
   background: rgba(255, 255, 255, .92);
@@ -143,7 +143,7 @@ body {
   font-weight: 900;
   line-height: 1.25;
   white-space: pre-line;
-  min-height: 53px;
+  min-height: 48px;
   box-shadow: 0 3px 0 rgba(59, 36, 22, .55);
 }
 
@@ -191,41 +191,13 @@ body {
   position: absolute;
   left: 10px;
   right: 10px;
-  bottom: calc(max(10px, env(safe-area-inset-bottom)) + 80px);
+  bottom: calc(max(10px, env(safe-area-inset-bottom)) + 76px);
   z-index: 3;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 3px;
   pointer-events: none;
-}
-.promo-bar {
-  pointer-events: auto;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  padding: 7px 12px;
-  border: 2px solid var(--ink);
-  border-radius: 999px;
-  background: rgba(255, 253, 244, .96);
-  font-size: 12.5px;
-  font-weight: 900;
-  line-height: 1.2;
-  box-shadow: 0 3px 0 rgba(59, 36, 22, .55);
-}
-.promo-bar span {
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.promo-bar a {
-  flex: 0 0 auto;
-  color: #e63946;
-  text-decoration: none;
-  white-space: nowrap;
 }
 .credit { margin: 0; padding: 0 8px; max-width: 100%; font-size: 9.5px; color: rgba(59,36,22,.62); text-align: center; line-height: 1.3; white-space: nowrap; }
 .sheet-credit { margin: 14px 2px 0; font-size: 11px; line-height: 1.5; color: rgba(59,36,22,.62); text-align: center; }
@@ -279,7 +251,7 @@ body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr);
   gap: 8px;
-  padding: 10px;
+  padding: 8px;
   border: 3px solid var(--ink);
   border-radius: 26px;
   background: rgba(255, 246, 223, .97);
@@ -318,7 +290,7 @@ button.primary {
 
 .controls button {
   min-width: 0;
-  padding: 10px 6px;
+  padding: 8px 6px;
   font-size: 14px;
   white-space: nowrap;
   overflow: hidden;
@@ -510,11 +482,6 @@ textarea {
   .brand strong { font-size: 19px; }
   .badge { font-size: 11px; padding: 6px 8px; }
   .controls button { font-size: 13px; padding: 9px 4px; }
-  .promo-bar { font-size: 11.5px; padding: 6px 10px; }
-}
-
-@media (max-height: 640px) {
-  .promo-bar { font-size: 11.5px; padding: 6px 10px; }
 }
 
 .picker-btn { flex: 0 0 auto; padding: 8px 10px; font-size: 13px; }
@@ -613,11 +580,7 @@ textarea {
       <button id="shareBtn" type="button" disabled>결과 공유</button>
     </nav>
     <div class="bottom-stack">
-      <div class="promo-bar">
-        <span>오늘의 물주 · 7가지 게임</span>
-        <a href="https://hottory.github.io/today-player/" target="_blank" rel="noopener">전체 게임 보기 →</a>
-      </div>
-      <p class="credit" id="creditLine">♪ BGM: "Monkeys Spinning Monkeys" · Kevin MacLeod · CC BY</p>
+      <p class="credit" id="creditLine">♪ BGM: Monkeys Spinning Monkeys · Kevin MacLeod · CC BY</p>
     </div>
 
     <section id="gameSheet" class="name-sheet" hidden role="dialog" aria-modal="true" aria-label="게임 선택">
@@ -636,7 +599,7 @@ textarea {
         <ol id="topList" class="top-list"></ol>
         <a class="sheet-link" href="https://blog.naver.com/yeonwoomyung/224508298921" target="_blank" rel="noopener">블로그에서 게임 소개 보기 →</a>
         <button id="reportErrorBtn" class="sheet-report" type="button" hidden>오류 신고</button>
-        <p class="sheet-credit">음악 출처: "Monkeys Spinning Monkeys" Kevin MacLeod (incompetech.com) CC BY 3.0 · Very Superbeep by Shane Ivers (silvermansound.com) CC BY 4.0 · "Fluffing a Duck" Kevin MacLeod (incompetech.com) CC BY 3.0</p>
+        <p class="sheet-credit">음악 출처: "Monkeys Spinning Monkeys" Kevin MacLeod (incompetech.com) CC BY 3.0 · Very Superbeep by Shane Ivers (silvermansound.com) CC BY 4.0 · "Fluffing a Duck" Kevin MacLeod (incompetech.com) CC BY 3.0 · The Cutest Bunny by Shane Ivers CC BY 4.0 · Happy Clappy Ukulele by Shane Ivers CC BY 4.0 · "Happy Boy End Theme" Kevin MacLeod CC BY · "Merry Go" Kevin MacLeod CC BY</p>
       </div>
     </section>
 
@@ -1609,19 +1572,19 @@ window.SlimeRaceGame = (() => {
       const count = Math.max(1, racers.length);
       const compactHeight = height < 640;
       const veryCompactHeight = height < 560;
-      const topY = height < 640 ? 212 : 214;
+      const topY = height < 640 ? 204 : 206;
       const startYOffset = veryCompactHeight ? 46 : 54;
-      // The DOM overlay (promo bar + controls) covers the bottom of the
+      // The DOM overlay (credit line + controls) covers the bottom of the
       // canvas. options.bottomLimit is its measured top edge (app.js); fall
       // back to a fixed margin that clears it on any phone. The binding
       // constraint is the name tags, which hang below the slimes at the start
       // line: their lowest point is bottomY - startYOffset + radius + 8 +
       // (tagRows - 1) * 24 + 23, and it must stay 8px above the overlay.
-      const overlayLimit = options.bottomLimit ?? (height - 184);
-      const tagRadius = clamp(((width - 20) / count) * 0.42, 14, 36) * (count > 8 ? 0.86 : 1);
+      const overlayLimit = options.bottomLimit ?? (height - 100);
+      const tagRadius = clamp(((width - 20) / count) * 0.42, 14, 30) * (count > 8 ? 0.86 : 1);
       const tagRowsMax = count <= 4 ? 1 : count <= 6 ? 2 : 3;
       const bottomY = Math.min(
-        height - (veryCompactHeight ? 138 : compactHeight ? 150 : 164),
+        height - (veryCompactHeight ? 90 : compactHeight ? 100 : 110),
         overlayLimit + startYOffset - tagRadius - (tagRowsMax - 1) * 24 - 39,
       );
       const topLeft = width * 0.23;
@@ -1736,7 +1699,7 @@ window.SlimeRaceGame = (() => {
         const scale = lerp(1, 0.58, state.p);
         const x = lerp(bottomX, topX, state.p) + Math.sin(tEff * racer.wobbleFreq + racer.phase) * 2.5 * scale;
         const y = lerp(bottomY - startYOffset, topY + 48, state.p);
-        const baseRadius = clamp(((bottomRight - bottomLeft) / count) * 0.42, 14, 36);
+        const baseRadius = clamp(((bottomRight - bottomLeft) / count) * 0.42, 14, 30);
         const radius = baseRadius * scale * (count > 8 ? 0.86 : 1);
         return { racer, state, x, y, radius, scale, tEff };
       }).sort((a, b) => a.state.p - b.state.p);
@@ -2119,7 +2082,7 @@ window.PopcornGame = (() => {
   function layout(width, height, bottomLimit) {
     const top = height < 560 ? 142 : 154;
     // Same DOM overlay rule as the other games (see octopus layout).
-    const bottom = Math.min(height - (height < 560 ? 168 : 172), bottomLimit ?? (height - 184));
+    const bottom = Math.min(height - 100, bottomLimit ?? (height - 100));
     const cx = width / 2;
     const cy = (top + bottom) / 2 + 8;
     const panR = Math.min(width * 0.43, (bottom - top) * 0.43);
@@ -2386,15 +2349,15 @@ window.OctopusGame = (() => {
 
   function layout(width, height, bottomLimit) {
     const top = height < 560 ? 134 : 142;
-    const tableTop = top + 108;
-    // The DOM overlay (promo bar + controls) covers the bottom of the canvas.
+    const tableTop = top + 92;
+    // The DOM overlay (credit line + controls) covers the bottom of the canvas.
     // bottomLimit is its measured top edge (app.js, via options); fall back
     // to a fixed margin that clears it on any phone. Keep at least 120px of
     // table so the cups never collapse on very short screens.
-    // Name tags hang below the cups, up to ~12px past tableBottom, so keep
-    // the table 20px above the overlay top.
-    const bottom = Math.max(tableTop + 120, Math.min(height - (height < 560 ? 164 : 184), (bottomLimit ?? (height - 184)) - 20));
-    return { top, bottom, cx: width / 2, octY: top + 52, tableTop, tableBottom: bottom };
+    // The table bottom sits 20px above the overlay top, and the cups and
+    // name tags are sized to fit inside the table (see cupPositions).
+    const bottom = Math.max(tableTop + 120, Math.min(height - 100, (bottomLimit ?? (height - 100)) - 20));
+    return { top, bottom, cx: width / 2, octY: top + 44, tableTop, tableBottom: bottom };
   }
 
   function cupPositions(count, width, L) {
@@ -2408,7 +2371,7 @@ window.OctopusGame = (() => {
       const row = Math.floor(i / cols); const col = i % cols;
       const rowCount = Math.min(cols, count - row * cols);
       const x = 18 + (width - 36 - rowCount * cellW) / 2 + col * cellW + cellW / 2;
-      const y = L.tableTop + 28 + row * cellH + cellH / 2 - 8;
+      const y = L.tableTop + 16 + row * cellH + cellH / 2 - 8;
       return { x, y, r: clamp(Math.min(cellW, cellH) * 0.32, 22, 42) };
     });
   }
@@ -2627,7 +2590,7 @@ window.OctopusGame = (() => {
         armTip = t < lift.revealTime - 0.3 && decoy ? { x: decoy.pos.x, y: decoy.pos.y } : { x: lift.pos.x, y: lift.pos.y };
       }
       const tokenRevealed = tokenTime !== null;
-      drawOctopus(ctx, L.cx, L.octY, clamp(width * 0.12, 42, 58), t, armTip, tokenRevealed);
+      drawOctopus(ctx, L.cx, L.octY, clamp(width * 0.10, 36, 48), t, armTip, tokenRevealed);
       items.forEach((item) => {
         item.hovered = Boolean(lift && lift.name === item.name && t < item.revealTime);
         if (phase === 'play' && t >= item.revealTime && !item.lifted && (tokenTime === null || item.isPayer)) {
@@ -2642,7 +2605,7 @@ window.OctopusGame = (() => {
       // Name tags are drawn after all cups, so a lifted cup can never cover
       // another cup's name.
       items.forEach((item) => {
-        drawNameTag(ctx, item.pos.x, item.pos.y + item.pos.r + 10, item.name, width, finished && item.isPayer ? 'payer' : item.lifted ? 'revealed' : 'normal');
+        drawNameTag(ctx, item.pos.x, item.pos.y + item.pos.r + 8, item.name, width, finished && item.isPayer ? 'payer' : item.lifted ? 'revealed' : 'normal');
       });
       if (finished) {
         const payer = items.find((item) => item.isPayer);
@@ -2663,7 +2626,19 @@ window.OctopusGame = (() => {
       if (!tokenDone && t < maxTime + 0.6) raf = requestAnimationFrame(frame); else { finished = true; drawScene(Math.max(t, maxTime), elapsed, 'play'); if (options.onFinish) options.onFinish(); }
     }
     function start() { cancelAnimationFrame(raf); finished = false; raceStarted = false; lastCountdownNumber = 0; tokenTime = null; setup(); startTime = performance.now(); raf = requestAnimationFrame(frame); }
-    function onResize() { resize(); drawScene(0, 0, 'idle'); }
+    function onResize() {
+      // Cup positions are computed once in setup(), but the table is laid
+      // out fresh on every draw. If the viewport height changed after setup
+      // (e.g. browser chrome appearing/disappearing), the cups would stay at
+      // the old positions while the table moved. Recompute while the game is
+      // still idle (before any cup is lifted); never mid-race or after the
+      // result, so the draw order and the final state are never disturbed.
+      if (!raceStarted && !finished && !items.some((item) => item.lifted)) {
+        setup();
+      } else {
+        resize(); drawScene(0, 0, 'idle');
+      }
+    }
     function stop() { cancelAnimationFrame(raf); window.removeEventListener('resize', onResize); }
     window.addEventListener('resize', onResize); setup(); return { start, stop };
   }
@@ -2693,12 +2668,12 @@ window.PenguinGame = (() => {
     ctx.closePath();
   }
 
-  // The DOM overlay (promo bar + controls) covers the bottom of the canvas.
+  // The DOM overlay (credit line + controls) covers the bottom of the canvas.
   // bottomLimit is its measured top edge (app.js, via options); fall back to
   // a fixed margin that clears it on any phone.
   function layout(width, height, bottomLimit) {
     const top = height < 560 ? 142 : 154;
-    const bottom = Math.min(height - (height < 560 ? 168 : 172), bottomLimit ?? (height - 184));
+    const bottom = Math.min(height - 100, bottomLimit ?? (height - 100));
     const cx = width / 2;
     const cy = (top + bottom) / 2 + 8;
     const floeR = Math.min(width * 0.44, (bottom - top) * 0.44);
@@ -3139,7 +3114,7 @@ window.CatGame = (() => {
   // bottom, which must stay above options.bottomLimit (the DOM overlay top).
   function layout(width, height, bottomLimit, count) {
     const top = height < 560 ? 158 : 176;
-    const bottom = Math.min(height - (height < 560 ? 168 : 172), bottomLimit ?? (height - 184));
+    const bottom = Math.min(height - 100, bottomLimit ?? (height - 100));
     const cols = count <= 2 ? 2 : count <= 4 ? 2 : 3;
     const rows = Math.ceil(count / cols);
     const cellW = (width - 20) / cols;
@@ -3620,7 +3595,7 @@ window.BalloonGame = (() => {
   // centers and the balloon radius.
   function layout(width, height, bottomLimit, count) {
     const top = height < 560 ? 142 : 154;
-    const bottom = Math.min(height - (height < 560 ? 168 : 172), bottomLimit ?? (height - 184));
+    const bottom = Math.min(height - 100, bottomLimit ?? (height - 100));
     const cols = count <= 4 ? 2 : 3;
     const rows = Math.ceil(count / cols);
     const availTop = top + 40;
@@ -4212,7 +4187,7 @@ window.MoleGame = (() => {
   // centers and the mole radius. The holes have no names.
   function layout(width, height, bottomLimit, count) {
     const top = height < 560 ? 142 : 154;
-    const bottom = Math.min(height - (height < 560 ? 168 : 172), bottomLimit ?? (height - 184));
+    const bottom = Math.min(height - 100, bottomLimit ?? (height - 100));
     const cols = count <= 4 ? 2 : 3;
     const rows = Math.ceil(count / cols);
     const availTop = top + 40;
@@ -4994,7 +4969,7 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMAQAA
   let raceStarted = false;
   let currentGameOptions = null;
 
-  // The DOM overlay (promo bar + controls) covers the bottom of the canvas.
+  // The DOM overlay (credit line + controls) covers the bottom of the canvas.
   // Measure its top edge live and hand it to the games as
   // options.bottomLimit, so no name or object is ever drawn underneath it.
   // Returns null when the measurement is unavailable or implausible; the
@@ -5004,7 +4979,7 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMAQAA
     const stackRect = els.bottomStack ? els.bottomStack.getBoundingClientRect() : null;
     if (!canvasRect.height || !stackRect || !stackRect.height) return null;
     const limit = stackRect.top - canvasRect.top - 8;
-    if (limit < canvasRect.height * 0.5 || limit > canvasRect.height - 100) return null;
+    if (limit < canvasRect.height * 0.5 || limit > canvasRect.height - 60) return null;
     return limit;
   }
   function refreshBottomLimit() {
