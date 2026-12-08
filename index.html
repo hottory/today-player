@@ -3,6 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta property="og:title" content="오늘의 물주 — 꼴찌가 물주!">
+  <meta property="og:description" content="이름만 입력하면 오늘의 커피 당첨자가 정해져요. 7가지 미니게임으로 꼴찌를 골라보세요.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://hottory.github.io/today-player/">
+  <meta property="og:image" content="https://hottory.github.io/today-player/og-hero-1200x630.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
   <title>오늘의 물주 - 슬라임 커피레이스</title>
   <style>
 :root {
@@ -509,7 +516,13 @@ textarea {
 
 .picker-btn { flex: 0 0 auto; padding: 9px 11px; font-size: 13px; }
 .game-list { display: grid; gap: 8px; margin-top: 14px; }
-.game-item { display: flex; justify-content: space-between; gap: 10px; width: 100%; text-align: left; border-radius: 18px; padding: 12px; }
+.game-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; text-align: left; border-radius: 18px; padding: 12px; }
+.game-item > span { flex: 1 1 auto; min-width: 0; }
+.game-item em { flex: 0 0 auto; }
+.game-thumb { order: -1; flex: 0 0 auto; width: 64px; height: 64px; border-radius: 50%; }
+.game-item.selected { border-color: #e63946; background: #ffe9e6; }
+.game-item.selected em { background: #e63946; color: #fff; border-radius: 999px; padding: 3px 9px; }
+.sheet-hero { display: block; width: 100%; margin-top: 12px; border: 3px solid var(--ink); border-radius: 18px; box-shadow: 0 4px 0 rgba(59, 36, 22, .85); }
 .game-item strong { display: block; font-size: 16px; }
 .game-item span { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; font-weight: 800; }
 .game-item em { font-style: normal; color: #e63946; font-weight: 1000; }
@@ -614,6 +627,7 @@ textarea {
           </div>
           <button id="closeGamesBtn" class="icon-btn" type="button" aria-label="닫기">×</button>
         </div>
+        <img class="sheet-hero" src="og-hero-1200x630.png" alt="오늘의 물주 — 꼴찌가 물주!">
         <div id="gameList" class="game-list"></div>
         <h3 class="top-title">플레이 Top5</h3>
         <ol id="topList" class="top-list"></ol>
@@ -4793,6 +4807,7 @@ window.TodayPayerGames = [
     id: 'game001-slime-coffee-race',
     no: 1,
     title: '슬라임 커피레이스',
+    thumb: 'thumbs/slime.png',
     credit: '♪ BGM: "Monkeys Spinning Monkeys" · Kevin MacLeod · CC BY',
     bgmFile: null,
     rule: 'last',
@@ -4804,6 +4819,7 @@ window.TodayPayerGames = [
     id: 'game002-popcorn-pangpang',
     no: 2,
     title: '팝콘 팡팡',
+    thumb: 'thumbs/popcorn.png',
     credit: '♪ BGM: Very Superbeep · Shane Ivers · CC BY',
     bgmFile: 'audio/very-superbeep.mp3',
     bgmVolume: 0.35,
@@ -4816,6 +4832,7 @@ window.TodayPayerGames = [
     id: 'game003-octopus-cup-pick',
     no: 3,
     title: '문어 컵 뽑기',
+    thumb: 'thumbs/octopus.png',
     credit: '♪ BGM: "Fluffing a Duck" · Kevin MacLeod · CC BY',
     bgmFile: 'audio/fluffing-a-duck.mp3',
     rule: 'token',
@@ -4827,6 +4844,7 @@ window.TodayPayerGames = [
     id: 'game004-penguin-ice-balance',
     no: 4,
     title: '펭귄 빙판 균형',
+    thumb: 'thumbs/penguin.png',
     credit: '♪ BGM: The Cutest Bunny · Shane Ivers · CC BY',
     bgmFile: 'audio/the-cutest-bunny.mp3',
     rule: 'last',
@@ -4838,6 +4856,7 @@ window.TodayPayerGames = [
     id: 'game005-cat-box-hide',
     no: 5,
     title: '고양이 박스 숨바꼭질',
+    thumb: 'thumbs/cat.png',
     credit: '♪ BGM: Happy Clappy Ukulele · Shane Ivers · CC BY',
     bgmFile: 'audio/happy-clappy-ukulele.mp3',
     rule: 'last',
@@ -4849,6 +4868,7 @@ window.TodayPayerGames = [
     id: 'game006-balloon-party',
     no: 6,
     title: '풍선 파티',
+    thumb: 'thumbs/balloon.png',
     credit: '♪ BGM: Happy Boy End Theme · Kevin MacLeod · CC BY',
     bgmFile: 'audio/happy-boy-end-theme.mp3',
     rule: 'last',
@@ -4860,6 +4880,7 @@ window.TodayPayerGames = [
     id: 'game007-mole-coffee-bean',
     no: 7,
     title: '두더지 커피콩 찾기',
+    thumb: 'thumbs/mole.png',
     credit: '♪ BGM: Merry Go · Kevin MacLeod · CC BY',
     bgmFile: 'audio/merry-go.mp3',
     rule: 'last',
@@ -5720,8 +5741,17 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMAQAA
     window.TodayPayerGames.forEach((item) => {
       const button = document.createElement('button');
       button.type = 'button';
-      button.className = 'game-item';
+      button.className = 'game-item' + (item.id === game.id ? ' selected' : '');
       button.innerHTML = `<span><strong>Game${String(item.no).padStart(3, '0')} ${item.title}</strong><span>${item.ruleLabel}</span></span><em>${item.id === game.id ? '선택됨' : '플레이'}</em>`;
+      if (item.thumb) {
+        const thumb = document.createElement('img');
+        thumb.className = 'game-thumb';
+        thumb.src = item.thumb;
+        thumb.alt = '';
+        thumb.loading = 'lazy';
+        thumb.onerror = () => { thumb.style.display = 'none'; };
+        button.appendChild(thumb);
+      }
       button.addEventListener('click', () => selectGame(item));
       els.gameList.appendChild(button);
     });
