@@ -499,6 +499,12 @@ textarea {
 .top-title { margin: 18px 0 8px; font-size: 18px; }
 .top-list { margin: 0; padding-left: 22px; font-size: 14px; font-weight: 900; line-height: 1.55; }
 .top-list li { white-space: nowrap; }
+.top-list .rank-chip { font-size: 11px; font-weight: 900; }
+.top-list .rank-up { color: #e63946; }
+.top-list .rank-down { color: #adb5bd; }
+.top-list .rank-new { color: #1971c2; }
+.top-list .rank-same { color: #ced4da; }
+.top-list .hot-badge { font-size: 11px; font-weight: 900; color: #e63946; margin-left: 3px; }
 
 /* Error reporting (A안): visible but quiet. */
 .sheet-report {
@@ -4915,7 +4921,9 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMAQAA
   const requestedNo = Number(params.get('game') || 1);
   let game = window.TodayPayerGames.find((item) => item.no === requestedNo) || window.TodayPayerGames[0];
   // 전역 Top5: GoatCounter 일 단위 집계(ranking.json). 기기별 localStorage가
-  // 아니라 전 기기 합산 순위다. fetch 실패 시 0회로 표시한다.
+  // 아니라 전 기기 합산 순위다. 표시는 순위만 노출하고 플레이 수는
+  // 보여주지 않는다(숫자는 ranking.json 내부 관리). fetch 실패 시
+  // 게임 번호순으로 순위만 표시한다.
   let globalRanking = null;
   let rankingPromise = null;
   function fetchGlobalRanking() {
@@ -4927,13 +4935,26 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMAQAA
       .catch(() => null);
     return rankingPromise;
   }
+  // Top5 표시: 순위만 노출하고 플레이 수는 보여주지 않는다.
+  // 전일 대비 순위 변동 칩(▲n/▼n/NEW/—)과 HOT 배지(2계단 이상 상승
+  // 또는 Top5 신규 진입)를 함께 보여준다. 주기는 일 단위다.
+  function rankChip(entry) {
+    const change = entry.rankChange;
+    if (change === 'NEW') return '<span class="rank-chip rank-new">NEW</span>';
+    if (typeof change === 'number' && change > 0) return `<span class="rank-chip rank-up">▲${change}</span>`;
+    if (typeof change === 'number' && change < 0) return `<span class="rank-chip rank-down">▼${-change}</span>`;
+    if (change === 0) return '<span class="rank-chip rank-same">—</span>';
+    return '';
+  }
   function renderTopList() {
-    const counts = {};
     if (globalRanking) {
-      globalRanking.forEach((entry) => { counts[entry.id] = entry.plays || 0; });
+      els.topList.innerHTML = globalRanking.map((entry) => {
+        const hot = entry.hot ? '<span class="hot-badge">🔥HOT</span>' : '';
+        return `<li>Game${String(entry.no).padStart(3, '0')} ${entry.title} ${rankChip(entry)}${hot}</li>`;
+      }).join('');
+      return;
     }
-    const ranked = window.TodayPayerGames.map((item) => ({ item, plays: counts[item.id] || 0 })).sort((a, b) => b.plays - a.plays || a.item.no - b.item.no).slice(0, 5);
-    els.topList.innerHTML = ranked.map(({ item, plays }) => `<li>Game${String(item.no).padStart(3, '0')} ${item.title} · ${plays}회</li>`).join('');
+    els.topList.innerHTML = window.TodayPayerGames.slice(0, 5).map((item) => `<li>Game${String(item.no).padStart(3, '0')} ${item.title}</li>`).join('');
   }
   const els = {
     canvas: document.getElementById('gameCanvas'),
