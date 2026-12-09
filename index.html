@@ -566,7 +566,7 @@ textarea {
 
 </style>
   <script data-goatcounter="https://techhanip.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
-<script>window.__APP_VERSION__ = "20261209-190007-4dc2980e";</script>
+<script>window.__APP_VERSION__ = "20261209-191450-9e4bd1df";</script>
 </head>
 <body>
   <main class="game-shell">
@@ -1960,7 +1960,10 @@ window.SlimeRaceGame = (() => {
         const phase = (((celebT - 0.8 - i * 0.4) % 1.2) + 1.2) % 1.2;
         const alpha = 1 - phase / 1.2;
         const x = cx - radius * 1.35;
-        const y = cy - radius * (0.7 - i * 0.25) - phase * 36;
+        // Keep the floating laugh clear of the status pill: it rises up to
+        // 36px, so clamp its center below the band top (2026-12-09 Jay
+        // phone check).
+        const y = Math.max(celebrationTopY + 14, cy - radius * (0.7 - i * 0.25) - phase * 36);
         ctx.globalAlpha = Math.max(0, alpha);
         ctx.lineWidth = 4;
         ctx.strokeStyle = ink;
@@ -1981,7 +1984,10 @@ window.SlimeRaceGame = (() => {
       let bx = cx + radius * 0.45;
       if (bx + bw > width - 8) bx = width - 8 - bw;
       if (bx < 8) bx = 8;
-      const by = cy - radius * 1.15;
+      // Never let the bubble hide behind the status pill: on a short band
+      // the bubble above the head can rise past the band top (2026-12-09
+      // Jay phone check).
+      const by = Math.max(celebrationTopY + 2, cy - radius * 1.15);
       ctx.fillStyle = '#fff';
       ctx.strokeStyle = ink;
       ctx.lineWidth = 3;
@@ -2885,7 +2891,10 @@ window.PopcornGame = (() => {
         const phase = (((celebT - 0.8 - i * 0.4) % 1.2) + 1.2) % 1.2;
         const alpha = 1 - phase / 1.2;
         const x = cx - radius * 1.35;
-        const y = cy - radius * (0.7 - i * 0.25) - phase * 36;
+        // Keep the floating laugh clear of the status pill: it rises up to
+        // 36px, so clamp its center below the band top (2026-12-09 Jay
+        // phone check).
+        const y = Math.max(celebrationTopY + 14, cy - radius * (0.7 - i * 0.25) - phase * 36);
         ctx.globalAlpha = Math.max(0, alpha);
         ctx.lineWidth = 4;
         ctx.strokeStyle = ink;
@@ -2906,7 +2915,10 @@ window.PopcornGame = (() => {
       if (bx + bw > width - 8) bx = width - 8 - bw;
       if (bx < 8) bx = 8;
       // Bubble bottom sits 6px above the head top (2026-12-09 Jay feedback).
-      const by = cy - radius - 48;
+      // Never let the bubble hide behind the status pill (2026-12-09 Jay
+      // phone check): on a short band the bubble above the head can rise
+      // past the band top.
+      const by = Math.max(celebrationTopY + 2, cy - radius - 48);
       ctx.fillStyle = '#fff';
       ctx.strokeStyle = ink;
       ctx.lineWidth = 3;
@@ -3187,7 +3199,7 @@ window.OctopusGame = (() => {
     // Two-line bubble, narrow enough to sit fully left of the payer cup
     // (x 8..133 clears the cup's left edge even on a 360px screen).
     // Vertically centered on the cup, clear of the bean and the octopus.
-    const bubble = { x: 8, y: Math.min(cupY - 32, bandBottom - 64), w: 125, h: 64 };
+    const bubble = { x: 8, y: Math.max(bandTop + 2, Math.min(cupY - 32, bandBottom - 64)), w: 125, h: 64 };
     const haX = Math.min(octX + octR * 1.75, width - 42);
     // The particles rise up to 36px above their base while fading, so the
     // base stays at least that far below the band top.
@@ -4424,7 +4436,10 @@ window.PenguinGame = (() => {
         const phase = (((celebT - 0.8 - i * 0.4) % 1.2) + 1.2) % 1.2;
         const alpha = 1 - phase / 1.2;
         const x = cx - radius * 1.35;
-        const y = cy - radius * (0.7 - i * 0.25) - phase * 36;
+        // Keep the floating laugh clear of the status pill: it rises up to
+        // 36px, so clamp its center below the band top (2026-12-09 Jay
+        // phone check).
+        const y = Math.max(celebrationTopY + 14, cy - radius * (0.7 - i * 0.25) - phase * 36);
         ctx.globalAlpha = Math.max(0, alpha);
         ctx.lineWidth = 4;
         ctx.strokeStyle = ink;
@@ -4446,7 +4461,10 @@ window.PenguinGame = (() => {
       if (bx + bw > width - 8) bx = width - 8 - bw;
       if (bx < 8) bx = 8;
       // Bubble bottom sits 6px above the head top (2026-12-09 Jay feedback).
-      const by = cy - radius * 0.95 - 48;
+      // Never let the bubble hide behind the status pill (2026-12-09 Jay
+      // phone check): on a short band the bubble above the head can rise
+      // past the band top.
+      const by = Math.max(celebrationTopY + 2, cy - radius * 0.95 - 48);
       ctx.fillStyle = '#fff';
       ctx.strokeStyle = ink;
       ctx.lineWidth = 3;
@@ -5213,7 +5231,10 @@ window.CatGame = (() => {
         const phase = (((celebT - 0.8 - i * 0.4) % 1.2) + 1.2) % 1.2;
         const alpha = 1 - phase / 1.2;
         const x = cx - radius * 1.35;
-        const y = cy - radius * (0.7 - i * 0.25) - phase * 36;
+        // Keep the floating laugh clear of the status pill: it rises up to
+        // 36px, so clamp its center below the band top (2026-12-09 Jay
+        // phone check).
+        const y = Math.max(celebrationTopY + 14, cy - radius * (0.7 - i * 0.25) - phase * 36);
         ctx.globalAlpha = Math.max(0, alpha);
         ctx.lineWidth = 4;
         ctx.strokeStyle = ink;
@@ -5236,7 +5257,10 @@ window.CatGame = (() => {
       let bx = cx + radius * 0.55;
       if (bx + bw > width - 8) bx = width - 8 - bw;
       if (bx < 8) bx = 8;
-      const by = cy - radius * 1.15;
+      // Never let the bubble hide behind the status pill (2026-12-09 Jay
+      // phone check): on a short band the bubble beside the head can rise
+      // past the band top.
+      const by = Math.max(celebrationTopY + 2, cy - radius * 1.15);
       ctx.fillStyle = '#fff';
       ctx.strokeStyle = ink;
       ctx.lineWidth = 3;
@@ -5317,7 +5341,8 @@ window.CatGame = (() => {
       drawBoxBack(ctx, cx, stageBoxY, boxW, boxH, ease);
       drawCat(ctx, cx, cy + bounce, radius, payer.color, 0, celebT * 3 + payer.phase, 1, celebT >= 0.8);
       drawBoxFront(ctx, cx, stageBoxY, boxW, boxH);
-      drawNameLabel(ctx, cx, stageBoxY + boxH * 0.02, payer.name, true);
+      // No name label on the stage box: the payer name is already in the
+      // bottom banner (2026-12-09 Jay feedback).
       if (celebT >= 0.8) {
         // The laugh text repeats with the looping laugh sound; it rests
         // during the breathing gap between loops.
@@ -6175,7 +6200,10 @@ window.BalloonGame = (() => {
         const phase = (((celebT - 0.8 - i * 0.4) % 1.2) + 1.2) % 1.2;
         const alpha = 1 - phase / 1.2;
         const x = cx - s * 1.35;
-        const y = cy - s * (0.7 - i * 0.25) - phase * 36;
+        // Keep the floating laugh clear of the status pill: it rises up to
+        // 36px, so clamp its center below the band top (2026-12-09 Jay
+        // phone check).
+        const y = Math.max(celebrationTopY + 14, cy - s * (0.7 - i * 0.25) - phase * 36);
         ctx.globalAlpha = Math.max(0, alpha);
         ctx.lineWidth = 4;
         ctx.strokeStyle = ink;
@@ -6197,7 +6225,10 @@ window.BalloonGame = (() => {
       if (bx + bw > width - 8) bx = width - 8 - bw;
       if (bx < 8) bx = 8;
       // Bubble bottom sits 6px above the body top (2026-12-09 Jay feedback).
-      const by = cy - s * 1.12 - 48;
+      // Never let the bubble hide behind the status pill (2026-12-09 Jay
+      // phone check): on a short band the bubble above the body can rise
+      // past the band top.
+      const by = Math.max(celebrationTopY + 2, cy - s * 1.12 - 48);
       ctx.fillStyle = '#fff';
       ctx.strokeStyle = ink;
       ctx.lineWidth = 3;
@@ -7177,7 +7208,10 @@ window.MoleGame = (() => {
         const phase = (((celebT - 0.8 - i * 0.4) % 1.2) + 1.2) % 1.2;
         const alpha = 1 - phase / 1.2;
         const x = cx - radius * 1.35;
-        const y = cy - radius * (0.7 - i * 0.25) - phase * 36;
+        // Keep the floating laugh clear of the status pill: it rises up to
+        // 36px, so clamp its center below the band top (2026-12-09 Jay
+        // phone check).
+        const y = Math.max(celebrationTopY + 14, cy - radius * (0.7 - i * 0.25) - phase * 36);
         ctx.globalAlpha = Math.max(0, alpha);
         ctx.lineWidth = 4;
         ctx.strokeStyle = ink;
@@ -7198,7 +7232,10 @@ window.MoleGame = (() => {
       let bx = cx + radius * 0.45;
       if (bx + bw > width - 8) bx = width - 8 - bw;
       if (bx < 8) bx = 8;
-      const by = cy - radius * 1.0;
+      // Never let the bubble hide behind the status pill (2026-12-09 Jay
+      // phone check): on a short band the bubble above the head can rise
+      // past the band top.
+      const by = Math.max(celebrationTopY + 2, cy - radius * 1.0);
       ctx.fillStyle = '#fff';
       ctx.strokeStyle = ink;
       ctx.lineWidth = 3;
