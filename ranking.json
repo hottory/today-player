@@ -1,5 +1,37 @@
 {
-  "updatedAt": "2026-12-06",
-  "source": "GoatCounter daily aggregation pending",
-  "top5": []
+  "updatedAt": "2026-12-09T10:09+09:00",
+  "source": "GoatCounter",
+  "totalPlays": 8,
+  "top5": [
+    {
+      "no": 1,
+      "id": "game001-slime-coffee-race",
+      "title": "슬라임 커피레이스",
+      "plays": 2
+    },
+    {
+      "no": 2,
+      "id": "game002-popcorn-pangpang",
+      "title": "팝콘 팡팡",
+      "plays": 2
+    },
+    {
+      "no": 3,
+      "id": "game003-octopus-cup-pick",
+      "title": "문어 컵 뽑기",
+      "plays": 1
+    },
+    {
+      "no": 5,
+      "id": "game005-cat-box-hide",
+      "title": "고양이 박스 숨바꼭질",
+      "plays": 1
+    },
+    {
+      "no": 6,
+      "id": "game006-balloon-party",
+      "title": "풍선 파티",
+      "plays": 1
+    }
+  ]
 }
