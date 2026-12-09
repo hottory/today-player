@@ -229,6 +229,18 @@ body {
   font-weight: 800;
   text-decoration: underline;
 }
+/* Celebration mode: compact payer banner shown together with the enlarged
+   character, so the payer name is visible during the celebration. */
+.result-banner.compact {
+  top: 136px;
+  padding: 10px 14px 8px;
+  transform: translateX(-50%) rotate(-1deg);
+}
+.result-banner.compact span { font-size: 13px; }
+.result-banner.compact strong { font-size: 28px; margin-top: 0; }
+.result-banner.compact small { display: none; }
+.result-banner.compact .result-cta { margin-top: 6px; padding: 5px 12px; font-size: 13px; }
+.result-banner.compact .result-blog { margin-top: 5px; font-size: 12px; }
 .sheet-link {
   display: block;
   margin-top: 16px;
@@ -1507,6 +1519,7 @@ window.SlimeRaceGame = (() => {
     let loopActive = false;
     let loopTimer = 0;
     let confetti = [];
+    let celebrationTopY = 240;
 
     function resize() {
       const rect = canvas.getBoundingClientRect();
@@ -1928,6 +1941,8 @@ window.SlimeRaceGame = (() => {
     }
 
     function drawHaParticles(celebT, cx, cy, radius) {
+      // "하하하!" floats on the slime's left side, clear of the GOAL arch
+      // and the speech bubble on the right.
       ctx.save();
       ctx.font = '1000 24px system-ui, sans-serif';
       ctx.textAlign = 'center';
@@ -1935,8 +1950,8 @@ window.SlimeRaceGame = (() => {
       for (let i = 0; i < 3; i += 1) {
         const phase = (((celebT - 0.8 - i * 0.4) % 1.2) + 1.2) % 1.2;
         const alpha = 1 - phase / 1.2;
-        const x = cx + (i - 1) * radius * 0.95;
-        const y = cy - radius * 1.35 - phase * 40;
+        const x = cx - radius * 1.35;
+        const y = cy - radius * (0.7 - i * 0.25) - phase * 36;
         ctx.globalAlpha = Math.max(0, alpha);
         ctx.lineWidth = 4;
         ctx.strokeStyle = ink;
@@ -1947,38 +1962,17 @@ window.SlimeRaceGame = (() => {
       ctx.restore();
     }
 
-    function drawCelebrationBanner(width, payerName) {
-      const text = `오늘의 물주 ${payerName}`;
-      ctx.save();
-      ctx.font = '1000 24px system-ui, sans-serif';
-      const textW = ctx.measureText(text).width;
-      const bw = textW + 40;
-      const bx = width / 2 - bw / 2;
-      const by = 24;
-      ctx.fillStyle = '#fffdf4';
-      ctx.strokeStyle = ink;
-      ctx.lineWidth = 3;
-      roundedRect(ctx, bx, by, bw, 46, 23);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#e63946';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(text, width / 2, by + 24);
-      ctx.restore();
-    }
-
     function drawSpeechBubble(cx, cy, radius, width) {
       const text = '오늘은 내가 쏜다!';
       ctx.save();
-      ctx.font = '1000 20px system-ui, sans-serif';
+      ctx.font = '1000 19px system-ui, sans-serif';
       const textW = ctx.measureText(text).width;
       const bw = textW + 30;
       const bh = 42;
       let bx = cx + radius * 0.45;
       if (bx + bw > width - 8) bx = width - 8 - bw;
       if (bx < 8) bx = 8;
-      const by = cy - radius * 1.62;
+      const by = cy - radius * 1.15;
       ctx.fillStyle = '#fff';
       ctx.strokeStyle = ink;
       ctx.lineWidth = 3;
@@ -2035,14 +2029,19 @@ window.SlimeRaceGame = (() => {
       const overshoot = grow >= 1
         ? 1 + 0.06 * Math.sin((celebT - 0.8) * 10) * Math.exp(-(celebT - 0.8) * 3)
         : 1;
+      // The big slime lives in the free band between the compact payer
+      // banner (top) and the bottom overlay, and stays the main visual.
+      const bandTop = celebrationTopY;
+      const bandH = Math.max(120, overlayLimit - bandTop);
       const targetR = clamp(width * 0.26, 60, 105);
+      const finalR = Math.max(60, Math.min(targetR, bandH * 0.34));
       const baseR = clamp(((bottomRight - bottomLeft) / count) * 0.42, 14, 30);
-      const radius = baseR + (targetR - baseR) * ease * overshoot;
+      const radius = baseR + (finalR - baseR) * ease * overshoot;
       // The payer hops from its finish spot to center stage while growing.
       const finishX = topLeft + (payer.lane + 0.5) * ((topRight - topLeft) / count);
       const finishY = topY + 48;
       const cx = finishX + (width / 2 - finishX) * ease;
-      const cyTarget = Math.min(Math.max((150 + overlayLimit) / 2, 190), overlayLimit - radius * 1.25);
+      const cyTarget = bandTop + bandH * 0.52;
       const cy = finishY + (cyTarget - finishY) * ease;
       const bounce = celebT >= 0.8 ? Math.sin((celebT - 0.8) * 7) * radius * 0.05 : 0;
 
@@ -2063,7 +2062,6 @@ window.SlimeRaceGame = (() => {
       drawSlime(ctx, cx, cy + bounce, radius, payer, state, true, false, celebT >= 0.8);
       if (celebT >= 0.8) {
         drawHaParticles(celebT, cx, cy + bounce, radius);
-        drawCelebrationBanner(width, options.draw.payer);
         drawSpeechBubble(cx, cy + bounce, radius, width);
       }
     }
@@ -2074,6 +2072,10 @@ window.SlimeRaceGame = (() => {
       celebStartMs = now;
       celebT = 0;
       laughStarted = false;
+      if (typeof options.onCelebrationStart === 'function') {
+        const top = options.onCelebrationStart();
+        if (typeof top === 'number' && Number.isFinite(top)) celebrationTopY = top;
+      }
       spawnConfetti();
       playClap();
       if (canvas.addEventListener) canvas.addEventListener('click', skipCelebration);
@@ -2094,7 +2096,9 @@ window.SlimeRaceGame = (() => {
         clapAudio = null;
       }
       finished = true;
-      drawScene(finalT);
+      // Keep the big laughing slime on screen as the result scene;
+      // the compact banner stays on top and the sound keeps looping.
+      drawCelebration(2.4);
       if (celebrationSoundOn()) {
         loopActive = true;
         if (!laughPlaying) {
@@ -2188,7 +2192,11 @@ window.SlimeRaceGame = (() => {
 
     function onResize() {
       resize();
-      drawScene(0);
+      if (celebrationDone) {
+        drawCelebration(2.4);
+      } else {
+        drawScene(0);
+      }
     }
 
     function stop() {
@@ -5149,7 +5157,7 @@ window.TodayPayerGames = [
     thumb: 'thumbs/slime.png',
     credit: '♪ BGM: Monkeys Spinning Monkeys · Kevin MacLeod · CC BY',
     bgmFile: null,
-    noFinishFanfare: true, // Celebration sound replaces the fanfare.
+    celebration: true, // Payer celebration replaces the finish fanfare.
     rule: 'last',
     ruleLabel: '가장 늦게 도착한 슬라임이 물주입니다.',
     create(canvas, options) { return window.SlimeRaceGame.create(canvas, options); },
@@ -5355,6 +5363,7 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMAQAA
   let rerolls = 0;
   let lastRosterKey = '';
   let hasResult = false;
+  let celebrationBannerShown = false;
   let running = false;
   let race = null;
   let resultBlob = null;
@@ -5912,6 +5921,12 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMAQAA
     els.openNamesBtn.textContent = `참가자 ${currentNames.length}명`;
   }
 
+  function hideResultBanner() {
+    els.resultBanner.hidden = true;
+    els.resultBanner.classList.remove('compact');
+    celebrationBannerShown = false;
+  }
+
   function drawIdle() {
     const draw = { order: currentNames, payer: currentNames[currentNames.length - 1] };
     if (race && race.stop) race.stop();
@@ -5947,7 +5962,7 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMAQAA
       hasResult = false;
       currentDraw = null;
       resultBlob = null;
-      els.resultBanner.hidden = true;
+      hideResultBanner();
       els.shareBtn.disabled = true;
       els.startBtn.textContent = '게임 시작';
     }
@@ -5963,7 +5978,7 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMAQAA
     running = false;
     raceStarted = false;
     stopBgm();
-    if (!game.noFinishFanfare) playFinishFanfare();
+    if (!game.celebration) playFinishFanfare();
     hasResult = true;
     resultBlob = null;
     els.openNamesBtn.disabled = false;
@@ -5973,7 +5988,7 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMAQAA
     els.payerName.textContent = currentDraw.payer;
     els.resultMeta.textContent = `${game.title} · 참가자 ${currentDraw.order.length}명`;
     els.statusText.textContent = '결과가 확정됐습니다.\n공유 버튼에서 보낼 방법을 고르세요.';
-    els.resultBanner.hidden = false;
+    if (!celebrationBannerShown) els.resultBanner.hidden = false;
   }
 
   function stopRace() {
@@ -5989,7 +6004,7 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMAQAA
     els.startBtn.disabled = false;
     els.startBtn.textContent = '게임 시작';
     els.shareBtn.disabled = true;
-    els.resultBanner.hidden = true;
+    hideResultBanner();
     drawIdle();
     els.statusText.textContent = '게임을 중지했습니다.\n참가자를 수정하고 다시 시작하세요.';
   }
@@ -6017,7 +6032,7 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMAQAA
     currentDraw = window.PayerFramework.createDraw(currentNames, game.rule);
     window.PayerFramework.trackEvent('play', game.id);
     els.statusText.textContent = `곧 시작합니다.\n${game.ruleLabel}`;
-    els.resultBanner.hidden = true;
+    hideResultBanner();
     els.shareBtn.disabled = true;
     running = true;
     raceStarted = false;
@@ -6031,6 +6046,17 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMAQAA
       names: currentNames,
       draw: currentDraw,
       isSoundOn: () => soundOn,
+      onCelebrationStart: () => {
+        // Show the payer banner in compact form at once, so the name is
+        // visible together with the enlarged payer character. Returns the
+        // canvas y below the banner for the celebration layout.
+        els.payerName.textContent = currentDraw.payer;
+        els.resultMeta.textContent = `${game.title} · 참가자 ${currentDraw.order.length}명`;
+        els.resultBanner.classList.add('compact');
+        els.resultBanner.hidden = false;
+        celebrationBannerShown = true;
+        return els.resultBanner.getBoundingClientRect().bottom - els.canvas.getBoundingClientRect().top + 10;
+      },
       onCountdown: playCountdownBeep,
       onPop: playPopSound,
       onStretch: playStretchSound,
@@ -6166,7 +6192,7 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMAQAA
     resultBlob = null;
     rerolls = 0;
     lastRosterKey = '';
-    els.resultBanner.hidden = true;
+    hideResultBanner();
     els.shareBtn.disabled = true;
     els.startBtn.textContent = '게임 시작';
     syncGameUi();
