@@ -4914,6 +4914,27 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMAQAA
   const params = new URLSearchParams(window.location.search);
   const requestedNo = Number(params.get('game') || 1);
   let game = window.TodayPayerGames.find((item) => item.no === requestedNo) || window.TodayPayerGames[0];
+  // 전역 Top5: GoatCounter 일 단위 집계(ranking.json). 기기별 localStorage가
+  // 아니라 전 기기 합산 순위다. fetch 실패 시 0회로 표시한다.
+  let globalRanking = null;
+  let rankingPromise = null;
+  function fetchGlobalRanking() {
+    if (rankingPromise) return rankingPromise;
+    if (typeof fetch !== 'function') { rankingPromise = Promise.resolve(null); return rankingPromise; }
+    rankingPromise = fetch('./ranking.json', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => (data && Array.isArray(data.top5) ? data.top5 : null))
+      .catch(() => null);
+    return rankingPromise;
+  }
+  function renderTopList() {
+    const counts = {};
+    if (globalRanking) {
+      globalRanking.forEach((entry) => { counts[entry.id] = entry.plays || 0; });
+    }
+    const ranked = window.TodayPayerGames.map((item) => ({ item, plays: counts[item.id] || 0 })).sort((a, b) => b.plays - a.plays || a.item.no - b.item.no).slice(0, 5);
+    els.topList.innerHTML = ranked.map(({ item, plays }) => `<li>Game${String(item.no).padStart(3, '0')} ${item.title} · ${plays}회</li>`).join('');
+  }
   const els = {
     canvas: document.getElementById('gameCanvas'),
     openNamesBtn: document.getElementById('openNamesBtn'),
@@ -5739,10 +5760,10 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMAQAA
       button.addEventListener('click', () => selectGame(item));
       els.gameList.appendChild(button);
     });
-    let counts = {};
-    try { counts = JSON.parse(localStorage.getItem('today-payer-events-v1') || '{}'); } catch (error) { counts = {}; }
-    const ranked = window.TodayPayerGames.map((item) => ({ item, plays: counts[`${item.id}:play`] || 0 })).sort((a, b) => b.plays - a.plays || a.item.no - b.item.no).slice(0, 5);
-    els.topList.innerHTML = ranked.map(({ item, plays }) => `<li>Game${String(item.no).padStart(3, '0')} ${item.title} · ${plays}회</li>`).join('');
+    renderTopList();
+    fetchGlobalRanking().then((top5) => {
+      if (top5) { globalRanking = top5; renderTopList(); }
+    });
   }
 
   function openGames() {
@@ -5778,6 +5799,7 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMAQAA
     syncNameUi();
     syncGameUi();
     drawIdle();
+    fetchGlobalRanking().then((top5) => { if (top5) globalRanking = top5; });
     // The report button only appears once the Google Form URL is configured.
     if (REPORT_FORM_BASE && els.reportErrorBtn) els.reportErrorBtn.hidden = false;
   }
