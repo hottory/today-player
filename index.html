@@ -230,11 +230,18 @@ body {
   text-decoration: underline;
 }
 /* Celebration mode: compact payer banner shown together with the enlarged
-   character, so the payer name is visible during the celebration. */
+   character, so the payer name is visible during the celebration. The
+   banner pops up at the bottom; the character takes the top. */
 .result-banner.compact {
-  top: 136px;
+  top: auto;
+  bottom: 96px;
   padding: 10px 14px 8px;
   transform: translateX(-50%) rotate(-1deg);
+  animation: compact-banner-pop .38s cubic-bezier(.2,.9,.3,1.4);
+}
+@keyframes compact-banner-pop {
+  from { opacity: 0; transform: translateX(-50%) translateY(24px) rotate(-1deg); }
+  to { opacity: 1; transform: translateX(-50%) translateY(0) rotate(-1deg); }
 }
 .result-banner.compact span { font-size: 13px; }
 .result-banner.compact strong { font-size: 28px; margin-top: 0; }
@@ -1519,7 +1526,8 @@ window.SlimeRaceGame = (() => {
     let loopActive = false;
     let loopTimer = 0;
     let confetti = [];
-    let celebrationTopY = 240;
+    let celebrationTopY = 140;
+    let celebrationBottomY = null;
 
     function resize() {
       const rect = canvas.getBoundingClientRect();
@@ -2029,10 +2037,11 @@ window.SlimeRaceGame = (() => {
       const overshoot = grow >= 1
         ? 1 + 0.06 * Math.sin((celebT - 0.8) * 10) * Math.exp(-(celebT - 0.8) * 3)
         : 1;
-      // The big slime lives in the free band between the compact payer
-      // banner (top) and the bottom overlay, and stays the main visual.
+      // The big slime lives in the free band between the status pill (top)
+      // and the compact payer banner (bottom), and stays the main visual.
       const bandTop = celebrationTopY;
-      const bandH = Math.max(120, overlayLimit - bandTop);
+      const bandBottom = celebrationBottomY ?? overlayLimit;
+      const bandH = Math.max(120, bandBottom - bandTop);
       const targetR = clamp(width * 0.26, 60, 105);
       const finalR = Math.max(60, Math.min(targetR, bandH * 0.34));
       const baseR = clamp(((bottomRight - bottomLeft) / count) * 0.42, 14, 30);
@@ -2061,7 +2070,9 @@ window.SlimeRaceGame = (() => {
       const state = { p: 1, phase: 1, height: 0, landing: false, arc: 0 };
       drawSlime(ctx, cx, cy + bounce, radius, payer, state, true, false, celebT >= 0.8);
       if (celebT >= 0.8) {
-        drawHaParticles(celebT, cx, cy + bounce, radius);
+        // The laugh text repeats with the looping laugh sound; it rests
+        // during the breathing gap between loops.
+        if (celebrating || laughPlaying) drawHaParticles(celebT, cx, cy + bounce, radius);
         drawSpeechBubble(cx, cy + bounce, radius, width);
       }
     }
@@ -2073,8 +2084,13 @@ window.SlimeRaceGame = (() => {
       celebT = 0;
       laughStarted = false;
       if (typeof options.onCelebrationStart === 'function') {
-        const top = options.onCelebrationStart();
-        if (typeof top === 'number' && Number.isFinite(top)) celebrationTopY = top;
+        const layout = options.onCelebrationStart();
+        if (layout && typeof layout === 'object') {
+          if (typeof layout.top === 'number' && Number.isFinite(layout.top)) celebrationTopY = layout.top;
+          if (typeof layout.bottom === 'number' && Number.isFinite(layout.bottom)) celebrationBottomY = layout.bottom;
+        } else if (typeof layout === 'number' && Number.isFinite(layout)) {
+          celebrationTopY = layout;
+        }
       }
       spawnConfetti();
       playClap();
@@ -2166,10 +2182,15 @@ window.SlimeRaceGame = (() => {
           playLaugh();
         }
         drawCelebration(celebT);
-        if (celebT >= 2.6) {
-          finishCelebration();
-          return;
-        }
+        if (celebT >= 2.6) finishCelebration();
+        raf = requestAnimationFrame(frame);
+        return;
+      }
+      if (celebrationDone) {
+        // Keep the scene alive while the result stays: the laugh text
+        // repeats with the looping sound.
+        celebT = (now - celebStartMs) / 1000;
+        drawCelebration(celebT);
         raf = requestAnimationFrame(frame);
       }
     }
@@ -2183,6 +2204,8 @@ window.SlimeRaceGame = (() => {
       celebrationDone = false;
       celebT = 0;
       laughStarted = false;
+      celebrationTopY = 140;
+      celebrationBottomY = null;
       stopCelebrationSound();
       if (canvas.removeEventListener) canvas.removeEventListener('click', skipCelebration);
       setup();
@@ -2192,11 +2215,7 @@ window.SlimeRaceGame = (() => {
 
     function onResize() {
       resize();
-      if (celebrationDone) {
-        drawCelebration(2.4);
-      } else {
-        drawScene(0);
-      }
+      if (!celebrating && !celebrationDone) drawScene(0);
     }
 
     function stop() {
@@ -5924,6 +5943,8 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMAQAA
   function hideResultBanner() {
     els.resultBanner.hidden = true;
     els.resultBanner.classList.remove('compact');
+    els.resultBanner.style.top = '';
+    els.resultBanner.style.bottom = '';
     celebrationBannerShown = false;
   }
 
@@ -6047,15 +6068,32 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMAQAA
       draw: currentDraw,
       isSoundOn: () => soundOn,
       onCelebrationStart: () => {
-        // Show the payer banner in compact form at once, so the name is
-        // visible together with the enlarged payer character. Returns the
-        // canvas y below the banner for the celebration layout.
+        // Show the payer banner in compact form at the bottom, so the
+        // enlarged character stays fully visible at the top. Returns the
+        // free band for the celebration layout: below the status pill and
+        // above the banner.
         els.payerName.textContent = currentDraw.payer;
         els.resultMeta.textContent = `${game.title} · 참가자 ${currentDraw.order.length}명`;
-        els.resultBanner.classList.add('compact');
         els.resultBanner.hidden = false;
+        els.resultBanner.classList.add('compact');
         celebrationBannerShown = true;
-        return els.resultBanner.getBoundingClientRect().bottom - els.canvas.getBoundingClientRect().top + 10;
+        const limit = measureBottomLimit();
+        const bannerH = els.resultBanner.offsetHeight;
+        let bannerTop = null;
+        if (typeof limit === 'number' && Number.isFinite(limit)
+          && typeof bannerH === 'number' && Number.isFinite(bannerH) && bannerH > 0) {
+          bannerTop = Math.max(140, limit - bannerH - 10);
+          els.resultBanner.style.top = `${bannerTop}px`;
+          els.resultBanner.style.bottom = 'auto';
+        }
+        const pillBottom = els.statusText.getBoundingClientRect().bottom;
+        const canvasTop = els.canvas.getBoundingClientRect().top;
+        let top = 140;
+        if (typeof pillBottom === 'number' && typeof canvasTop === 'number') {
+          const measured = pillBottom - canvasTop + 10;
+          if (Number.isFinite(measured) && measured > 0) top = measured;
+        }
+        return { top, bottom: bannerTop !== null ? bannerTop - 10 : null };
       },
       onCountdown: playCountdownBeep,
       onPop: playPopSound,
