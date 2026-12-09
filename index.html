@@ -566,7 +566,7 @@ textarea {
 
 </style>
   <script data-goatcounter="https://techhanip.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
-<script>window.__APP_VERSION__ = "20261209-191450-9e4bd1df";</script>
+<script>window.__APP_VERSION__ = "20261209-192515-9ff62e06";</script>
 </head>
 <body>
   <main class="game-shell">
@@ -1974,7 +1974,7 @@ window.SlimeRaceGame = (() => {
       ctx.restore();
     }
 
-    function drawSpeechBubble(cx, cy, radius, width) {
+    function drawSpeechBubble(cx, cy, radius, width, bounce) {
       const text = '오늘은 내가 쏜다!';
       ctx.save();
       ctx.font = '1000 19px system-ui, sans-serif';
@@ -1987,7 +1987,13 @@ window.SlimeRaceGame = (() => {
       // Never let the bubble hide behind the status pill: on a short band
       // the bubble above the head can rise past the band top (2026-12-09
       // Jay phone check).
-      const by = Math.max(celebrationTopY + 2, cy - radius * 1.15);
+      // The bubble bobs with the laughing character at half amplitude
+      // (2026-12-09 Jay feedback). The rest position keeps headroom for
+      // the upward bob so the bubble never rises past the band top.
+      const bobAmp = radius * 0.025;
+      const restBy = cy - radius * 1.15;
+      const baseBy = Math.max(celebrationTopY + 2 + bobAmp, restBy);
+      const by = baseBy + (bounce || 0) * 0.5;
       ctx.fillStyle = '#fff';
       ctx.strokeStyle = ink;
       ctx.lineWidth = 3;
@@ -2080,7 +2086,7 @@ window.SlimeRaceGame = (() => {
         // The laugh text repeats with the looping laugh sound; it rests
         // during the breathing gap between loops.
         if (celebrating || laughPlaying) drawHaParticles(celebT, cx, cy + bounce, radius);
-        drawSpeechBubble(cx, cy + bounce, radius, width);
+        drawSpeechBubble(cx, cy, radius, width, bounce);
       }
     }
 
@@ -2904,7 +2910,7 @@ window.PopcornGame = (() => {
       }
       ctx.restore();
     }
-    function drawSpeechBubble(cx, cy, radius, width) {
+    function drawSpeechBubble(cx, cy, radius, width, bounce) {
       const text = '오늘은 내가 쏜다!';
       ctx.save();
       ctx.font = '1000 19px system-ui, sans-serif';
@@ -2918,7 +2924,13 @@ window.PopcornGame = (() => {
       // Never let the bubble hide behind the status pill (2026-12-09 Jay
       // phone check): on a short band the bubble above the head can rise
       // past the band top.
-      const by = Math.max(celebrationTopY + 2, cy - radius - 48);
+      // The bubble bobs with the laughing character at half amplitude
+      // (2026-12-09 Jay feedback). The rest position keeps headroom for
+      // the upward bob so the bubble never rises past the band top.
+      const bobAmp = radius * 0.025;
+      const restBy = cy - radius - 48;
+      const baseBy = Math.max(celebrationTopY + 2 + bobAmp, restBy);
+      const by = baseBy + (bounce || 0) * 0.5;
       ctx.fillStyle = '#fff';
       ctx.strokeStyle = ink;
       ctx.lineWidth = 3;
@@ -3014,7 +3026,7 @@ window.PopcornGame = (() => {
         // The laugh text repeats with the looping laugh sound; it rests
         // during the breathing gap between loops.
         if (celebrating || laughPlaying) drawHaParticles(celebT, cx, cy + bounce, radius);
-        drawSpeechBubble(cx, cy + bounce, radius, width);
+        drawSpeechBubble(cx, cy, radius, width, bounce);
       }
     }
     function startCelebration(now) {
@@ -3713,7 +3725,7 @@ window.OctopusGame = (() => {
         // The bubble speaks for the payer cup, so it comes from the cup.
         // The box comes from celebrationLayout, which keeps it inside the
         // band and clear of the face; the cup and bean are drawn over it.
-        drawSpeechBubble(L.bubble.x, L.bubble.y, L.bubble.w, L.bubble.h);
+        drawSpeechBubble(L.bubble.x, L.bubble.y + bounce * 0.5, L.bubble.w, L.bubble.h);
         // The laugh text repeats with the looping laugh sound; it rests
         // during the breathing gap between loops.
         if (celebrating || laughPlaying) drawHaParticles(celebT, L.haX, L.haBaseYs);
@@ -4450,7 +4462,7 @@ window.PenguinGame = (() => {
       ctx.restore();
     }
 
-    function drawSpeechBubble(cx, cy, radius, width) {
+    function drawSpeechBubble(cx, cy, radius, width, bounce) {
       const text = '오늘은 내가 쏜다!';
       ctx.save();
       ctx.font = '1000 19px system-ui, sans-serif';
@@ -4464,7 +4476,13 @@ window.PenguinGame = (() => {
       // Never let the bubble hide behind the status pill (2026-12-09 Jay
       // phone check): on a short band the bubble above the head can rise
       // past the band top.
-      const by = Math.max(celebrationTopY + 2, cy - radius * 0.95 - 48);
+      // The bubble bobs with the laughing character at half amplitude
+      // (2026-12-09 Jay feedback). The rest position keeps headroom for
+      // the upward bob so the bubble never rises past the band top.
+      const bobAmp = radius * 0.025;
+      const restBy = cy - radius * 0.95 - 48;
+      const baseBy = Math.max(celebrationTopY + 2 + bobAmp, restBy);
+      const by = baseBy + (bounce || 0) * 0.5;
       ctx.fillStyle = '#fff';
       ctx.strokeStyle = ink;
       ctx.lineWidth = 3;
@@ -4511,8 +4529,9 @@ window.PenguinGame = (() => {
       const bandTop = celebrationTopY;
       const bandBottom = celebrationBottomY ?? overlayLimit;
       const bandH = Math.max(120, bandBottom - bandTop);
-      const targetR = clamp(width * 0.26, 60, 105);
-      const finalR = Math.max(60, Math.min(targetR, bandH * 0.34));
+      // Celebration penguin 10% bigger (2026-12-09 Jay feedback).
+      const targetR = clamp(width * 0.26 * 1.1, 60, 115);
+      const finalR = Math.max(66, Math.min(targetR, bandH * 0.34 * 1.1));
       const baseR = clamp(L.floeR * (items.length > 8 ? 0.13 : 0.16), 15, 30);
       const radius = baseR + (finalR - baseR) * ease * overshoot;
       // The payer hops from its finish spot to center stage while growing.
@@ -4549,7 +4568,7 @@ window.PenguinGame = (() => {
         // The laugh text repeats with the looping laugh sound; it rests
         // during the breathing gap between loops.
         if (celebrating || laughPlaying) drawHaParticles(celebT, cx, cy + bounce, radius);
-        drawSpeechBubble(cx, cy + bounce, radius, width);
+        drawSpeechBubble(cx, cy, radius, width, bounce);
       }
     }
 
@@ -5245,7 +5264,7 @@ window.CatGame = (() => {
       ctx.restore();
     }
 
-    function drawSpeechBubble(cx, cy, radius, width) {
+    function drawSpeechBubble(cx, cy, radius, width, bounce) {
       // Two lines, narrow, pushed right of the tall ears (tips at -1.42r)
       // so it clears the ears and the face (2026-12-09 Jay feedback).
       const lines = ['오늘은 내가', '쏜다!'];
@@ -5260,7 +5279,13 @@ window.CatGame = (() => {
       // Never let the bubble hide behind the status pill (2026-12-09 Jay
       // phone check): on a short band the bubble beside the head can rise
       // past the band top.
-      const by = Math.max(celebrationTopY + 2, cy - radius * 1.15);
+      // The bubble bobs with the laughing character at half amplitude
+      // (2026-12-09 Jay feedback). The rest position keeps headroom for
+      // the upward bob so the bubble never rises past the band top.
+      const bobAmp = radius * 0.025;
+      const restBy = cy - radius * 1.15;
+      const baseBy = Math.max(celebrationTopY + 2 + bobAmp, restBy);
+      const by = baseBy + (bounce || 0) * 0.5;
       ctx.fillStyle = '#fff';
       ctx.strokeStyle = ink;
       ctx.lineWidth = 3;
@@ -5347,7 +5372,7 @@ window.CatGame = (() => {
         // The laugh text repeats with the looping laugh sound; it rests
         // during the breathing gap between loops.
         if (celebrating || laughPlaying) drawHaParticles(celebT, cx, cy + bounce, radius);
-        drawSpeechBubble(cx, cy + bounce, radius, width);
+        drawSpeechBubble(cx, cy, radius, width, bounce);
       }
     }
 
@@ -6214,7 +6239,7 @@ window.BalloonGame = (() => {
       ctx.restore();
     }
 
-    function drawSpeechBubble(cx, cy, s, width) {
+    function drawSpeechBubble(cx, cy, s, width, bounce) {
       const text = '오늘은 내가 쏜다!';
       ctx.save();
       ctx.font = '1000 19px system-ui, sans-serif';
@@ -6228,7 +6253,13 @@ window.BalloonGame = (() => {
       // Never let the bubble hide behind the status pill (2026-12-09 Jay
       // phone check): on a short band the bubble above the body can rise
       // past the band top.
-      const by = Math.max(celebrationTopY + 2, cy - s * 1.12 - 48);
+      // The bubble bobs with the laughing character at half amplitude
+      // (2026-12-09 Jay feedback). The rest position keeps headroom for
+      // the upward bob so the bubble never rises past the band top.
+      const bobAmp = s * 0.025;
+      const restBy = cy - s * 1.12 - 48;
+      const baseBy = Math.max(celebrationTopY + 2 + bobAmp, restBy);
+      const by = baseBy + (bounce || 0) * 0.5;
       ctx.fillStyle = '#fff';
       ctx.strokeStyle = ink;
       ctx.lineWidth = 3;
@@ -6312,7 +6343,7 @@ window.BalloonGame = (() => {
         // The laugh text repeats with the looping laugh sound; it rests
         // during the breathing gap between loops.
         if (celebrating || laughPlaying) drawHaParticles(celebT, cx, cy + bounce, s);
-        drawSpeechBubble(cx, cy + bounce, s, width);
+        drawSpeechBubble(cx, cy, s, width, bounce);
       }
     }
 
@@ -7222,7 +7253,7 @@ window.MoleGame = (() => {
       ctx.restore();
     }
 
-    function drawSpeechBubble(cx, cy, radius, width) {
+    function drawSpeechBubble(cx, cy, radius, width, bounce) {
       const text = '오늘은 내가 쏜다!';
       ctx.save();
       ctx.font = '1000 19px system-ui, sans-serif';
@@ -7235,7 +7266,13 @@ window.MoleGame = (() => {
       // Never let the bubble hide behind the status pill (2026-12-09 Jay
       // phone check): on a short band the bubble above the head can rise
       // past the band top.
-      const by = Math.max(celebrationTopY + 2, cy - radius * 1.0);
+      // The bubble bobs with the laughing character at half amplitude
+      // (2026-12-09 Jay feedback). The rest position keeps headroom for
+      // the upward bob so the bubble never rises past the band top.
+      const bobAmp = radius * 0.025;
+      const restBy = cy - radius * 1.0;
+      const baseBy = Math.max(celebrationTopY + 2 + bobAmp, restBy);
+      const by = baseBy + (bounce || 0) * 0.5;
       ctx.fillStyle = '#fff';
       ctx.strokeStyle = ink;
       ctx.lineWidth = 3;
@@ -7337,7 +7374,7 @@ window.MoleGame = (() => {
         // The laugh text repeats with the looping laugh sound; it rests
         // during the breathing gap between loops.
         if (celebrating || laughPlaying) drawHaParticles(celebT, cx, cy + bounce, radius);
-        drawSpeechBubble(cx, cy + bounce, radius, width);
+        drawSpeechBubble(cx, cy, radius, width, bounce);
       }
     }
 
