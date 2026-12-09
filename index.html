@@ -566,6 +566,7 @@ textarea {
 
 </style>
   <script data-goatcounter="https://techhanip.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+<script>window.__APP_VERSION__ = "20261209-182020-b8da8953";</script>
 </head>
 <body>
   <main class="game-shell">
@@ -2568,6 +2569,49 @@ window.PopcornGame = (() => {
     ctx.restore();
   }
 
+  // Big laughing popcorn for the payer celebration: a bumpy cloud of
+  // overlapping lobes (same technique as the Game002 thumbnail) with a
+  // laughing face. While it is still growing (laughing=false) it wears the
+  // plain dot eyes and a small smile.
+  function drawCelebrationPopcorn(ctx, x, y, r, laughing) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = 'rgba(59,36,22,.18)';
+    ctx.beginPath(); ctx.ellipse(0, r * 0.82, r * 0.85, r * 0.18, 0, 0, Math.PI * 2); ctx.fill();
+    // Gold silhouette behind the bumps, so the cloud reads as popcorn.
+    ctx.fillStyle = '#ffd166';
+    ctx.beginPath(); ctx.arc(0, -r * 0.05, r * 1.0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fff8e7'; ctx.strokeStyle = ink; ctx.lineWidth = Math.max(2.5, r * 0.09);
+    [[-0.48, 0.1, 0.52], [0.02, -0.34, 0.62], [0.52, 0.1, 0.5], [-0.08, 0.32, 0.55], [-0.02, -0.58, 0.42]].forEach(([ox, oy, rr]) => {
+      ctx.beginPath(); ctx.arc(ox * r, oy * r, rr * r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    });
+    // Toasted gold at the bottom of the cloud.
+    ctx.fillStyle = '#ffd166';
+    ctx.beginPath(); ctx.ellipse(0, r * 0.64, r * 0.2, r * 0.1, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    if (laughing) {
+      // Closed happy eyes.
+      ctx.strokeStyle = ink; ctx.lineWidth = Math.max(2.4, r * 0.1); ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(-r * 0.27, -r * 0.04, r * 0.13, Math.PI * 1.08, Math.PI * 1.92); ctx.stroke();
+      ctx.beginPath(); ctx.arc(r * 0.27, -r * 0.04, r * 0.13, Math.PI * 1.08, Math.PI * 1.92); ctx.stroke();
+      // Big open laughing mouth with a tongue.
+      ctx.fillStyle = '#7a2e1d';
+      ctx.beginPath(); ctx.ellipse(0, r * 0.34, r * 0.3, r * 0.22, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ff8fa3';
+      ctx.beginPath(); ctx.ellipse(0, r * 0.44, r * 0.18, r * 0.1, 0, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.fillStyle = ink;
+      ctx.beginPath(); ctx.arc(-r * 0.18, -r * 0.05, Math.max(1.5, r * 0.06), 0, Math.PI * 2); ctx.arc(r * 0.2, -r * 0.05, Math.max(1.5, r * 0.06), 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1.6, r * 0.07); ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(0, r * 0.12, r * 0.24, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(255,120,150,.55)';
+    ctx.beginPath();
+    ctx.ellipse(-r * 0.52, r * 0.18, r * 0.14, r * 0.08, 0, 0, Math.PI * 2);
+    ctx.ellipse(r * 0.52, r * 0.18, r * 0.14, r * 0.08, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   function drawStamp(ctx, x, y, scale = 1) {
     ctx.save(); ctx.translate(x, y); ctx.rotate(-0.16); ctx.scale(scale, scale);
     ctx.strokeStyle = '#e63946'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(0, 0, 29, 0, Math.PI * 2); ctx.stroke();
@@ -2617,6 +2661,36 @@ window.PopcornGame = (() => {
     const ctx = canvas.getContext('2d');
     let raf = 0; let items = []; let startTime = 0; let finished = false; let raceStarted = false; let lastCountdownNumber = 0;
     const maxTime = 9.2;
+    // Payer celebration (applause first, child laugh joins at full pop).
+    let celebrating = false;
+    let celebrationDone = false;
+    let finalT = 0;
+    let celebStartMs = 0;
+    let celebT = 0;
+    let laughStarted = false;
+    let laughPlaying = false;
+    let clapAudio = null;
+    let laughAudio = null;
+    let loopActive = false;
+    let loopTimer = 0;
+    let confetti = [];
+    let celebrationTopY = 140;
+    let celebrationBottomY = null;
+    let rafPending = false;
+    // Timer helpers: stub environments (unit tests) may not provide
+    // window.setTimeout; the game must still finish instead of throwing.
+    function later(fn, ms) {
+      if (typeof window !== 'undefined' && typeof window.setTimeout === 'function') return window.setTimeout(fn, ms);
+      return 0;
+    }
+    function clearLater(id) {
+      if (id && typeof window !== 'undefined' && typeof window.clearTimeout === 'function') window.clearTimeout(id);
+    }
+    function scheduleFrame() {
+      if (rafPending) return;
+      rafPending = true;
+      raf = requestAnimationFrame((now) => { rafPending = false; frame(now); });
+    }
 
     function resize() {
       const rect = canvas.getBoundingClientRect(); const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -2664,6 +2738,9 @@ window.PopcornGame = (() => {
       const sharedHeat = duelHeat(items, t, maxTime);
       const sorted = [...items].sort((a, b) => a.pos.y - b.pos.y);
       sorted.forEach((item) => {
+        // During the celebration the payer is on center stage as the big
+        // laughing popcorn; hide its kernel in the dimmed pan scene.
+        if (celebrating && item.isPayer) return;
         const x = L.cx + item.pos.x * L.panR; const y = L.cy + item.pos.y * L.panR;
         if (!finished && !item.popped && t >= item.popTime) { item.popped = true; if (options.onPop) options.onPop(item); }
         if (t >= item.popTime) {
@@ -2695,17 +2772,344 @@ window.PopcornGame = (() => {
       const width = canvas.clientWidth; const height = canvas.clientHeight; const number = Math.max(1, 3 - Math.floor(elapsed)); const progress = elapsed % 1; const fontSize = Math.min(width, height) * 0.36 * (1.16 - progress * 0.16);
       ctx.save(); ctx.fillStyle = 'rgba(59,36,22,.18)'; ctx.beginPath(); ctx.arc(width / 2, height * 0.48, fontSize * 0.72, 0, Math.PI * 2); ctx.fill(); ctx.font = `1000 ${fontSize}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = Math.max(8, fontSize * 0.08); ctx.strokeStyle = ink; ctx.strokeText(String(number), width / 2, height * 0.48 + 2); ctx.fillStyle = '#fff'; ctx.fillText(String(number), width / 2, height * 0.48 + 2); ctx.restore();
     }
+    // ---- Payer celebration ----
+    // The payer kernel pops with a bang into a big laughing popcorn.
+    // Applause starts with the 0.8s grow; the child laugh joins at full pop.
+    // While the result screen stays, the same order repeats with a 1s gap.
+    function celebrationSoundOn() {
+      return typeof options.isSoundOn === 'function' ? options.isSoundOn() : true;
+    }
+    function makeCelebrationAudio(src) {
+      try {
+        if (typeof Audio === 'undefined' || !src) return null;
+        const audio = new Audio(src);
+        audio.volume = 0.9;
+        return audio;
+      } catch (e) {
+        return null;
+      }
+    }
+    function stopCelebrationAudio(audio) {
+      if (audio) {
+        try { audio.pause(); } catch (e) {}
+      }
+    }
+    function playClap() {
+      if (!celebrationSoundOn()) return;
+      stopCelebrationAudio(clapAudio);
+      clapAudio = makeCelebrationAudio(window.PayerCelebrationClap);
+      if (clapAudio) clapAudio.play().catch(() => {});
+    }
+    function onLaughEnded() {
+      laughPlaying = false;
+      if (!loopActive) return;
+      loopTimer = later(() => {
+        if (loopActive) playCelebrationCycle();
+      }, 1000);
+    }
+    function playLaugh() {
+      if (!celebrationSoundOn()) return;
+      stopCelebrationAudio(laughAudio);
+      laughAudio = makeCelebrationAudio(window.PayerCelebrationLaugh);
+      if (!laughAudio) return;
+      laughPlaying = true;
+      laughAudio.addEventListener('ended', onLaughEnded);
+      laughAudio.play().catch(() => {});
+    }
+    function playCelebrationCycle() {
+      if (!loopActive || !celebrationSoundOn()) return;
+      playClap();
+      later(() => {
+        if (loopActive && celebrationSoundOn()) playLaugh();
+      }, 800);
+    }
+    function stopCelebrationSound() {
+      loopActive = false;
+      if (loopTimer) {
+        clearLater(loopTimer);
+        loopTimer = 0;
+      }
+      stopCelebrationAudio(clapAudio);
+      stopCelebrationAudio(laughAudio);
+      clapAudio = null;
+      laughAudio = null;
+      laughPlaying = false;
+    }
+    function startCelebrationLoop() {
+      if (!celebrationDone || loopActive || !celebrationSoundOn()) return;
+      loopActive = true;
+      loopTimer = later(playCelebrationCycle, 600);
+      scheduleFrame();
+    }
+    const CONFETTI_COLORS = ['#ff6b6b', '#ffd166', '#7ed957', '#4cc9f0', '#b388ff', '#ff8fa3'];
+    function spawnConfetti() {
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      confetti = Array.from({ length: 56 }, () => ({
+        x0: Math.random() * width,
+        y0: -20 - Math.random() * height * 0.35,
+        vy: 90 + Math.random() * 130,
+        sway: 1.5 + Math.random() * 2.5,
+        phase: Math.random() * Math.PI * 2,
+        rot: Math.random() * Math.PI,
+        spin: -2 + Math.random() * 4,
+        w: 7 + Math.random() * 6,
+        h: 9 + Math.random() * 6,
+        color: CONFETTI_COLORS[Math.floor(Math.random() * CONFETTI_COLORS.length)],
+      }));
+    }
+    function drawConfetti(celebT) {
+      ctx.save();
+      confetti.forEach((p) => {
+        const y = p.y0 + p.vy * celebT;
+        const x = p.x0 + Math.sin(celebT * p.sway + p.phase) * 14;
+        const alpha = celebT > 2.2 ? Math.max(0, (2.6 - celebT) / 0.4) : 1;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(x, y);
+        ctx.rotate(p.rot + celebT * p.spin);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        ctx.restore();
+      });
+      ctx.restore();
+    }
+    function drawHaParticles(celebT, cx, cy, radius) {
+      // "하하하!" floats on the payer's left side, clear of the speech
+      // bubble on the right and the banner at the bottom.
+      ctx.save();
+      ctx.font = '1000 24px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (let i = 0; i < 3; i += 1) {
+        const phase = (((celebT - 0.8 - i * 0.4) % 1.2) + 1.2) % 1.2;
+        const alpha = 1 - phase / 1.2;
+        const x = cx - radius * 1.35;
+        const y = cy - radius * (0.7 - i * 0.25) - phase * 36;
+        ctx.globalAlpha = Math.max(0, alpha);
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = ink;
+        ctx.strokeText('하하하!', x, y);
+        ctx.fillStyle = '#fff';
+        ctx.fillText('하하하!', x, y);
+      }
+      ctx.restore();
+    }
+    function drawSpeechBubble(cx, cy, radius, width) {
+      const text = '오늘은 내가 쏜다!';
+      ctx.save();
+      ctx.font = '1000 19px system-ui, sans-serif';
+      const textW = ctx.measureText(text).width;
+      const bw = textW + 30;
+      const bh = 42;
+      let bx = cx + radius * 0.45;
+      if (bx + bw > width - 8) bx = width - 8 - bw;
+      if (bx < 8) bx = 8;
+      const by = cy - radius * 1.15;
+      ctx.fillStyle = '#fff';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 3;
+      roundedRect(ctx, bx, by, bw, bh, 21);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(bx + bw * 0.3, by + bh - 2);
+      ctx.lineTo(bx + bw * 0.18, by + bh + 14);
+      ctx.lineTo(bx + bw * 0.48, by + bh - 2);
+      ctx.closePath();
+      ctx.fillStyle = '#fff';
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = ink;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, bx + bw / 2, by + bh / 2 + 1);
+      ctx.restore();
+    }
+    function drawCelebration(celebT) {
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      const L = layout(width, height, options.bottomLimit);
+      const count = Math.max(1, items.length);
+      drawScene(finalT);
+      // Dim the pan and the other kernels; the payer takes the spotlight.
+      ctx.save();
+      ctx.fillStyle = 'rgba(24,18,12,.38)';
+      ctx.fillRect(0, 0, width, height);
+      ctx.restore();
+      const payer = items.find((item) => item.isPayer);
+      if (!payer) return;
+      const grow = Math.min(1, celebT / 0.8);
+      const ease = 1 - Math.pow(1 - grow, 3);
+      const overshoot = grow >= 1
+        ? 1 + 0.06 * Math.sin((celebT - 0.8) * 10) * Math.exp(-(celebT - 0.8) * 3)
+        : 1;
+      // The big popcorn lives in the free band between the status pill (top)
+      // and the compact payer banner (bottom), and stays the main visual.
+      const bandTop = celebrationTopY;
+      const bandBottom = celebrationBottomY ?? (options.bottomLimit ?? (height - 100));
+      const bandH = Math.max(120, bandBottom - bandTop);
+      const targetR = clamp(width * 0.26, 60, 105);
+      const finalR = Math.max(60, Math.min(targetR, bandH * 0.34));
+      const baseR = clamp(L.panR * (count > 8 ? 0.13 : 0.16), 15, 30);
+      const radius = baseR + (finalR - baseR) * ease * overshoot;
+      // The payer kernel pops with a bang from its pan spot to center stage.
+      // The start spot is clamped into the free band so the whole grow
+      // stays visible (a kernel at the bottom of the pan would otherwise
+      // start behind the banner).
+      const startX = L.cx + payer.pos.x * L.panR;
+      const startY = clamp(L.cy + payer.pos.y * L.panR, bandTop + 24, bandBottom - 24);
+      const cx = startX + (width / 2 - startX) * ease;
+      const cyTarget = bandTop + bandH * 0.52;
+      const cy = startY + (cyTarget - startY) * ease;
+      const bounce = celebT >= 0.8 ? Math.sin((celebT - 0.8) * 7) * radius * 0.05 : 0;
+      const glow = ctx.createRadialGradient
+        ? ctx.createRadialGradient(cx, cy, radius * 0.4, cx, cy, radius * 2.1)
+        : null;
+      if (glow) {
+        glow.addColorStop(0, 'rgba(255,209,102,.55)');
+        glow.addColorStop(1, 'rgba(255,209,102,0)');
+        ctx.save();
+        ctx.fillStyle = glow;
+        ctx.fillRect(cx - radius * 2.1, cy - radius * 2.1, radius * 4.2, radius * 4.2);
+        ctx.restore();
+      }
+      drawConfetti(celebT);
+      if (celebT < 0.5) {
+        // Pop burst at the start, echoing the in-game pop effect.
+        const popPhase = celebT / 0.5;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255,255,255,.95)';
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
+        for (let i = 0; i < 8; i += 1) {
+          const a = i * Math.PI / 4 + payer.phase;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(a) * radius * 0.9, cy + Math.sin(a) * radius * 0.9);
+          ctx.lineTo(cx + Math.cos(a) * radius * 2.0, cy + Math.sin(a) * radius * 2.0);
+          ctx.stroke();
+        }
+        ctx.strokeStyle = `rgba(255,209,102,${0.9 - popPhase})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius * (0.8 + popPhase * 2.4), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      drawCelebrationPopcorn(ctx, cx, cy + bounce, radius, celebT >= 0.8);
+      if (celebT >= 0.8) {
+        // The laugh text repeats with the looping laugh sound; it rests
+        // during the breathing gap between loops.
+        if (celebrating || laughPlaying) drawHaParticles(celebT, cx, cy + bounce, radius);
+        drawSpeechBubble(cx, cy + bounce, radius, width);
+      }
+    }
+    function startCelebration(now) {
+      celebrating = true;
+      celebrationDone = false;
+      celebStartMs = now;
+      celebT = 0;
+      laughStarted = false;
+      if (typeof options.onCelebrationStart === 'function') {
+        const band = options.onCelebrationStart();
+        if (band && typeof band === 'object') {
+          if (typeof band.top === 'number' && Number.isFinite(band.top)) celebrationTopY = band.top;
+          if (typeof band.bottom === 'number' && Number.isFinite(band.bottom)) celebrationBottomY = band.bottom;
+        } else if (typeof band === 'number' && Number.isFinite(band)) {
+          celebrationTopY = band;
+        }
+      }
+      spawnConfetti();
+      playClap();
+      if (canvas.addEventListener) canvas.addEventListener('click', skipCelebration);
+    }
+    function skipCelebration() {
+      if (!celebrating) return;
+      finishCelebration();
+    }
+    function finishCelebration() {
+      if (!celebrating && celebrationDone) return;
+      celebrating = false;
+      celebrationDone = true;
+      if (canvas.removeEventListener) canvas.removeEventListener('click', skipCelebration);
+      if (!laughStarted) {
+        stopCelebrationAudio(clapAudio);
+        clapAudio = null;
+      }
+      finished = true;
+      // Keep the big laughing popcorn on screen as the result scene;
+      // the compact banner stays on top and the sound keeps looping.
+      drawCelebration(2.4);
+      // The sound loop (and the scene loop that animates the laugh text)
+      // only runs when celebration audio exists in this environment;
+      // stub/test environments without the audio data finish quietly.
+      if (celebrationSoundOn() && (window.PayerCelebrationClap || window.PayerCelebrationLaugh)) {
+        loopActive = true;
+        if (!laughPlaying) {
+          loopTimer = later(playCelebrationCycle, 1000);
+        }
+      }
+      if (options.onFinish) options.onFinish();
+    }
     function frame(now) {
       const elapsed = (now - startTime) / 1000;
-      if (elapsed < 3) { const n = Math.max(1, 3 - Math.floor(elapsed)); if (n !== lastCountdownNumber) { lastCountdownNumber = n; if (options.onCountdown) options.onCountdown(n); } drawScene(0); drawCountdown(elapsed); raf = requestAnimationFrame(frame); return; }
+      if (elapsed < 3) { const n = Math.max(1, 3 - Math.floor(elapsed)); if (n !== lastCountdownNumber) { lastCountdownNumber = n; if (options.onCountdown) options.onCountdown(n); } drawScene(0); drawCountdown(elapsed); scheduleFrame(); return; }
       if (!raceStarted) { raceStarted = true; if (options.onRaceStart) options.onRaceStart(); }
-      const t = elapsed - 3; drawScene(t);
-      if (t < maxTime + 0.6) raf = requestAnimationFrame(frame); else { finished = true; drawScene(maxTime + 0.6); if (options.onFinish) options.onFinish(); }
+      const t = elapsed - 3;
+      if (t < maxTime + 0.6) { drawScene(t); scheduleFrame(); return; }
+      if (!celebrating && !celebrationDone) {
+        finalT = maxTime + 0.6;
+        startCelebration(now);
+      }
+      if (celebrating) {
+        celebT = (now - celebStartMs) / 1000;
+        if (celebT >= 0.8 && !laughStarted) {
+          laughStarted = true;
+          playLaugh();
+        }
+        drawCelebration(celebT);
+        if (celebT >= 2.6) finishCelebration();
+        scheduleFrame();
+        return;
+      }
+      if (celebrationDone && loopActive) {
+        // Keep the scene alive while the result stays: the laugh text
+        // repeats with the looping sound. When the sound loop is off
+        // (muted, or no celebration audio in this environment) the scene
+        // is static and the frame loop stops.
+        celebT = (now - celebStartMs) / 1000;
+        drawCelebration(celebT);
+        scheduleFrame();
+      }
     }
-    function start() { cancelAnimationFrame(raf); finished = false; raceStarted = false; lastCountdownNumber = 0; setup(); startTime = performance.now(); raf = requestAnimationFrame(frame); }
-    function onResize() { resize(); drawScene(0); }
-    function stop() { cancelAnimationFrame(raf); window.removeEventListener('resize', onResize); }
-    window.addEventListener('resize', onResize); setup(); return { start, stop };
+    function start() {
+      cancelAnimationFrame(raf);
+      rafPending = false;
+      finished = false;
+      raceStarted = false;
+      lastCountdownNumber = 0;
+      celebrating = false;
+      celebrationDone = false;
+      celebT = 0;
+      laughStarted = false;
+      celebrationTopY = 140;
+      celebrationBottomY = null;
+      stopCelebrationSound();
+      if (canvas.removeEventListener) canvas.removeEventListener('click', skipCelebration);
+      setup();
+      startTime = performance.now();
+      scheduleFrame();
+    }
+    function onResize() { resize(); if (!celebrating && !celebrationDone) drawScene(0); }
+    function stop() {
+      cancelAnimationFrame(raf);
+      rafPending = false;
+      celebrating = false;
+      stopCelebrationSound();
+      if (canvas.removeEventListener) canvas.removeEventListener('click', skipCelebration);
+      window.removeEventListener('resize', onResize);
+    }
+    window.addEventListener('resize', onResize); setup(); return { start, stop, stopCelebration: stopCelebrationSound, startCelebrationLoop };
   }
   return { create, createResultImageBlob, _test: { kernelHeat, duelHeat } };
 })();
@@ -2742,6 +3146,50 @@ window.OctopusGame = (() => {
     // name tags are sized to fit inside the table (see cupPositions).
     const bottom = Math.max(tableTop + 120, Math.min(height - 100, (bottomLimit ?? (height - 100)) - 20));
     return { top, bottom, cx: width / 2, octY: top + 44, tableTop, tableBottom: bottom };
+  }
+
+  // Celebration layout: the octopus and the payer cup share the free band
+  // between the status pill (bandTop) and the compact payer banner
+  // (bandBottom). The octopus takes the top, the payer cup the bottom with
+  // the golden bean glowing just above it; the speech bubble sits left of
+  // the cup and the "하하하!" particles float right of the octopus, so
+  // neither covers the octopus face, the bean, or the banner.
+  // bubbleTextW is the measured width of '오늘은 내가 쏜다!' at 19px bold.
+  function celebrationLayout(width, bandTop, bandBottom, bubbleTextW) {
+    const bandH = Math.max(120, bandBottom - bandTop);
+    let cupR = Math.max(28, Math.min(44, bandH * 0.15, width * 0.11));
+    // The stack (octopus + bean + cup + gaps) must fit the band; the
+    // octopus takes whatever height is left after the bean and cup reserve
+    // theirs. The octopus is 2.55r tall (head to arm tips).
+    let octR = Math.max(36, Math.min(86, (bandH - (18 + 2.1 * cupR)) / 2.55, width * 0.22));
+    let stackH = octR * 2.55 + 18 + 2.1 * cupR;
+    if (stackH > bandH) {
+      // Very short band: shrink the whole stack to fit.
+      const s = bandH / stackH;
+      octR *= s;
+      cupR *= s;
+      stackH = octR * 2.55 + 18 + 2.1 * cupR;
+    }
+    const stackTop = bandTop + Math.max(0, (bandH - stackH) / 2);
+    const octX = width / 2;
+    let octY = stackTop + octR + 4;
+    const beanR = cupR * 0.95; // drawGoldenBean radius param
+    let beanY = octY + octR * 1.55 + 14 + beanR * 0.42;
+    const cupX = width / 2;
+    let cupY = beanY + cupR * 0.95;
+    // Never let the cup cross the banner: shift the whole stack up.
+    const overflow = (cupY + cupR * 0.62) - bandBottom;
+    if (overflow > 0) {
+      octY -= overflow;
+      beanY -= overflow;
+      cupY -= overflow;
+    }
+    const bubble = { x: 8, y: Math.max(bandTop, Math.min(cupY - cupR * 1.0, bandBottom - 42)), w: bubbleTextW + 30, h: 42 };
+    const haX = Math.min(octX + octR * 1.75, width - 42);
+    // The particles rise up to 36px above their base while fading, so the
+    // base stays at least that far below the band top.
+    const haBaseYs = [0, 1, 2].map((i) => Math.max(octY - octR * (0.35 - i * 0.2), bandTop + 36));
+    return { bandH, stackH, octR, octX, octY, cupR, cupX, cupY, beanR, beanY, bubble, haX, haBaseYs };
   }
 
   function cupPositions(count, width, L) {
@@ -2828,7 +3276,7 @@ window.OctopusGame = (() => {
     ctx.restore();
   }
 
-  function drawOctopus(ctx, x, y, r, t, armTip, surprised = false) {
+  function drawOctopus(ctx, x, y, r, t, armTip, surprised = false, laughing = false) {
     ctx.save();
     ctx.strokeStyle = ink; ctx.lineWidth = Math.max(3, r * 0.09); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
     for (let i = 0; i < 4; i += 1) {
@@ -2855,13 +3303,28 @@ window.OctopusGame = (() => {
     // its own path — if both arcs go in one path, the canvas connects
     // them with a straight line and the stroke draws it, which looked
     // like a glasses bridge cutting across the right eye (2026-12-07).
-    ctx.fillStyle = '#fff'; ctx.strokeStyle = ink; ctx.lineWidth = Math.max(3, r * 0.1);
-    ctx.beginPath(); ctx.arc(x - r * 0.32, y - r * 0.08, r * 0.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.arc(x + r * 0.32, y - r * 0.08, r * 0.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = ink; ctx.beginPath(); ctx.arc(x - r * 0.3, y - r * 0.06, surprised ? r * 0.12 : r * 0.09, 0, Math.PI * 2); ctx.arc(x + r * 0.34, y - r * 0.06, surprised ? r * 0.12 : r * 0.09, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = ink; ctx.lineWidth = Math.max(2, r * 0.08); ctx.beginPath();
-    if (surprised) { ctx.arc(x, y + r * 0.3, r * 0.13, 0, Math.PI * 2); } else { ctx.arc(x, y + r * 0.28, r * 0.24, 0.15 * Math.PI, 0.85 * Math.PI); }
-    ctx.stroke();
+    // Laughing face (celebration): closed happy eyes instead.
+    if (laughing) {
+      ctx.strokeStyle = ink; ctx.lineWidth = Math.max(2.4, r * 0.1); ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(x - r * 0.32, y - r * 0.08, r * 0.13, Math.PI * 1.08, Math.PI * 1.92); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x + r * 0.32, y - r * 0.08, r * 0.13, Math.PI * 1.08, Math.PI * 1.92); ctx.stroke();
+    } else {
+      ctx.fillStyle = '#fff'; ctx.strokeStyle = ink; ctx.lineWidth = Math.max(3, r * 0.1);
+      ctx.beginPath(); ctx.arc(x - r * 0.32, y - r * 0.08, r * 0.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x + r * 0.32, y - r * 0.08, r * 0.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = ink; ctx.beginPath(); ctx.arc(x - r * 0.3, y - r * 0.06, surprised ? r * 0.12 : r * 0.09, 0, Math.PI * 2); ctx.arc(x + r * 0.34, y - r * 0.06, surprised ? r * 0.12 : r * 0.09, 0, Math.PI * 2); ctx.fill();
+    }
+    if (laughing) {
+      // Big open laughing mouth with a tongue.
+      ctx.fillStyle = '#7a2e1d';
+      ctx.beginPath(); ctx.ellipse(x, y + r * 0.34, r * 0.3, r * 0.22, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ff8fa3';
+      ctx.beginPath(); ctx.ellipse(x, y + r * 0.44, r * 0.18, r * 0.1, 0, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.strokeStyle = ink; ctx.lineWidth = Math.max(2, r * 0.08); ctx.beginPath();
+      if (surprised) { ctx.arc(x, y + r * 0.3, r * 0.13, 0, Math.PI * 2); } else { ctx.arc(x, y + r * 0.28, r * 0.24, 0.15 * Math.PI, 0.85 * Math.PI); }
+      ctx.stroke();
+    }
     ctx.fillStyle = 'rgba(255,120,150,.55)'; ctx.beginPath(); ctx.ellipse(x - r * 0.58, y + r * 0.32, r * 0.12, r * 0.07, 0, 0, Math.PI * 2); ctx.ellipse(x + r * 0.58, y + r * 0.32, r * 0.12, r * 0.07, 0, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
   }
@@ -2913,6 +3376,26 @@ window.OctopusGame = (() => {
     const ctx = canvas.getContext('2d');
     let raf = 0; let items = []; let startTime = 0; let finished = false; let raceStarted = false; let lastCountdownNumber = 0;
     let maxTime = 7.4; let tokenTime = null; let liftInterval = 1.0; let shufflePerms = []; let lastLiftName = null;
+    // Payer celebration (applause first, child laugh joins at full pop).
+    let celebrating = false;
+    let celebrationDone = false;
+    let finalT = 0;
+    let finalElapsed = 0;
+    let celebStartMs = 0;
+    let celebT = 0;
+    let laughStarted = false;
+    let laughPlaying = false;
+    let clapAudio = null;
+    let laughAudio = null;
+    let loopActive = false;
+    let loopTimer = 0;
+    let confetti = [];
+    let celebrationTopY = 140;
+    let celebrationBottomY = null;
+    let celebrationBubbleTextW = 180;
+    let celebStartOct = null;
+    let celebStartCup = null;
+    let celebPayer = null;
 
     function resize() {
       const rect = canvas.getBoundingClientRect(); const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -2996,6 +3479,294 @@ window.OctopusGame = (() => {
         if (payer) drawStamp(ctx, clamp(payer.pos.x + 52, 46, width - 46), payer.pos.y - 56, 1.15);
       }
     }
+    // ---- Payer celebration ----
+    // Applause starts with the 0.8s grow; the child laugh joins at full pop.
+    // While the result screen stays, the same order repeats with a 1s gap.
+    function celebrationSoundOn() {
+      return typeof options.isSoundOn === 'function' ? options.isSoundOn() : true;
+    }
+
+    function makeCelebrationAudio(src) {
+      try {
+        if (typeof Audio === 'undefined' || !src) return null;
+        const audio = new Audio(src);
+        audio.volume = 0.9;
+        return audio;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function stopCelebrationAudio(audio) {
+      if (audio) {
+        try { audio.pause(); } catch (e) {}
+      }
+    }
+
+    function playClap() {
+      if (!celebrationSoundOn()) return;
+      stopCelebrationAudio(clapAudio);
+      clapAudio = makeCelebrationAudio(window.PayerCelebrationClap);
+      if (clapAudio) clapAudio.play().catch(() => {});
+    }
+
+    function onLaughEnded() {
+      laughPlaying = false;
+      if (!loopActive) return;
+      loopTimer = window.setTimeout(() => {
+        if (loopActive) playCelebrationCycle();
+      }, 1000);
+    }
+
+    function playLaugh() {
+      if (!celebrationSoundOn()) return;
+      stopCelebrationAudio(laughAudio);
+      laughAudio = makeCelebrationAudio(window.PayerCelebrationLaugh);
+      if (!laughAudio) return;
+      laughPlaying = true;
+      laughAudio.addEventListener('ended', onLaughEnded);
+      laughAudio.play().catch(() => {});
+    }
+
+    function playCelebrationCycle() {
+      if (!loopActive || !celebrationSoundOn()) return;
+      playClap();
+      window.setTimeout(() => {
+        if (loopActive && celebrationSoundOn()) playLaugh();
+      }, 800);
+    }
+
+    function stopCelebrationSound() {
+      loopActive = false;
+      if (loopTimer) {
+        window.clearTimeout(loopTimer);
+        loopTimer = 0;
+      }
+      stopCelebrationAudio(clapAudio);
+      stopCelebrationAudio(laughAudio);
+      clapAudio = null;
+      laughAudio = null;
+      laughPlaying = false;
+    }
+
+    function startCelebrationLoop() {
+      if (!celebrationDone || loopActive || !celebrationSoundOn()) return;
+      loopActive = true;
+      loopTimer = window.setTimeout(playCelebrationCycle, 600);
+    }
+
+    const CONFETTI_COLORS = ['#ff6b6b', '#ffd166', '#7ed957', '#4cc9f0', '#b388ff', '#ff8fa3'];
+
+    function spawnConfetti() {
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      confetti = Array.from({ length: 56 }, () => ({
+        x0: Math.random() * width,
+        y0: -20 - Math.random() * height * 0.35,
+        vy: 90 + Math.random() * 130,
+        sway: 1.5 + Math.random() * 2.5,
+        phase: Math.random() * Math.PI * 2,
+        rot: Math.random() * Math.PI,
+        spin: -2 + Math.random() * 4,
+        w: 7 + Math.random() * 6,
+        h: 9 + Math.random() * 6,
+        color: CONFETTI_COLORS[Math.floor(Math.random() * CONFETTI_COLORS.length)],
+      }));
+    }
+
+    function drawConfetti(celebT) {
+      ctx.save();
+      confetti.forEach((p) => {
+        const y = p.y0 + p.vy * celebT;
+        const x = p.x0 + Math.sin(celebT * p.sway + p.phase) * 14;
+        const alpha = celebT > 2.2 ? Math.max(0, (2.6 - celebT) / 0.4) : 1;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(x, y);
+        ctx.rotate(p.rot + celebT * p.spin);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        ctx.restore();
+      });
+      ctx.restore();
+    }
+
+    function drawGoldGlow(x, y, radius) {
+      const glow = ctx.createRadialGradient
+        ? ctx.createRadialGradient(x, y, radius * 0.4, x, y, radius * 2.1)
+        : null;
+      if (!glow) return;
+      glow.addColorStop(0, 'rgba(255,209,102,.55)');
+      glow.addColorStop(1, 'rgba(255,209,102,0)');
+      ctx.save();
+      ctx.fillStyle = glow;
+      ctx.fillRect(x - radius * 2.1, y - radius * 2.1, radius * 4.2, radius * 4.2);
+      ctx.restore();
+    }
+
+    function drawHaParticles(celebT, haX, haBaseYs) {
+      // "하하하!" floats right of the octopus, clear of the face and the
+      // banner below. The base heights come from celebrationLayout, which
+      // keeps even the highest (fully risen) particle inside the band.
+      ctx.save();
+      ctx.font = '1000 22px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (let i = 0; i < 3; i += 1) {
+        const phase = (((celebT - 0.8 - i * 0.4) % 1.2) + 1.2) % 1.2;
+        const alpha = 1 - phase / 1.2;
+        const x = haX;
+        const y = haBaseYs[i] - phase * 30;
+        ctx.globalAlpha = Math.max(0, alpha);
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = ink;
+        ctx.strokeText('하하하!', x, y);
+        ctx.fillStyle = '#fff';
+        ctx.fillText('하하하!', x, y);
+      }
+      ctx.restore();
+    }
+
+    function drawSpeechBubble(bx, by, bw, bh) {
+      const text = '오늘은 내가 쏜다!';
+      ctx.save();
+      ctx.fillStyle = '#fff';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 3;
+      roundedRect(ctx, bx, by, bw, bh, 21);
+      ctx.fill();
+      ctx.stroke();
+      // Tail points down-right toward the payer cup.
+      ctx.beginPath();
+      ctx.moveTo(bx + bw * 0.62, by + bh - 2);
+      ctx.lineTo(bx + bw * 0.92, by + bh + 14);
+      ctx.lineTo(bx + bw * 0.8, by + bh - 2);
+      ctx.closePath();
+      ctx.fillStyle = '#fff';
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = ink;
+      ctx.font = '1000 19px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, bx + bw / 2, by + bh / 2 + 1);
+      ctx.restore();
+    }
+
+    function drawCelebration(celebT) {
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      const bandBottom = celebrationBottomY ?? (options.bottomLimit ?? (height - 100));
+      const L = celebrationLayout(width, celebrationTopY, bandBottom, celebrationBubbleTextW);
+
+      drawScene(finalT, finalElapsed, 'play');
+
+      // Dim the table and the other cups; the octopus and the payer cup
+      // take the spotlight.
+      ctx.save();
+      ctx.fillStyle = 'rgba(24,18,12,.38)';
+      ctx.fillRect(0, 0, width, height);
+      ctx.restore();
+
+      if (!celebStartOct || !celebStartCup || !celebPayer) return;
+      const grow = Math.min(1, celebT / 0.8);
+      const ease = 1 - Math.pow(1 - grow, 3);
+      const overshoot = grow >= 1
+        ? 1 + 0.06 * Math.sin((celebT - 0.8) * 10) * Math.exp(-(celebT - 0.8) * 3)
+        : 1;
+      // The octopus grows from its table spot to center stage; the payer
+      // cup slides from its table spot to the bottom of the band.
+      const octR = celebStartOct.r + (L.octR - celebStartOct.r) * ease * overshoot;
+      const octX = celebStartOct.x + (L.octX - celebStartOct.x) * ease;
+      const octY = celebStartOct.y + (L.octY - celebStartOct.y) * ease;
+      const cupR = celebStartCup.r + (L.cupR - celebStartCup.r) * ease * overshoot;
+      const cupX = celebStartCup.x + (L.cupX - celebStartCup.x) * ease;
+      const cupY = celebStartCup.y + (L.cupY - celebStartCup.y) * ease;
+      const beanR = cupR * 0.95;
+      const beanY = cupY - cupR * 0.95;
+      const bounce = celebT >= 0.8 ? Math.sin((celebT - 0.8) * 7) * octR * 0.03 : 0;
+
+      drawGoldGlow(octX, octY + bounce, octR);
+      drawGoldGlow(cupX, beanY, cupR * 1.1);
+      drawConfetti(celebT);
+      // One arm reaches down to present the golden bean.
+      const armTip = { x: cupX + cupR * 1.1, y: beanY };
+      drawOctopus(ctx, octX, octY + bounce, octR, celebT, armTip, false, celebT >= 0.8);
+      if (celebT >= 0.8) {
+        // The bubble speaks for the payer cup, so it comes from the cup.
+        // The box comes from celebrationLayout, which keeps it inside the
+        // band and clear of the face; the cup and bean are drawn over it.
+        drawSpeechBubble(L.bubble.x, L.bubble.y, L.bubble.w, L.bubble.h);
+        // The laugh text repeats with the looping laugh sound; it rests
+        // during the breathing gap between loops.
+        if (celebrating || laughPlaying) drawHaParticles(celebT, L.haX, L.haBaseYs);
+      }
+      // The payer cup stays put with the golden bean glowing above it.
+      drawCup(ctx, cupX, cupY, cupR, celebPayer, 0, celebT);
+      drawGoldenBean(ctx, cupX, beanY, beanR, 0.6 + 0.4 * Math.sin(celebT * 6));
+    }
+
+    function startCelebration(now) {
+      celebrating = true;
+      celebrationDone = false;
+      celebStartMs = now;
+      celebT = 0;
+      laughStarted = false;
+      if (typeof options.onCelebrationStart === 'function') {
+        const layout = options.onCelebrationStart();
+        if (layout && typeof layout === 'object') {
+          if (typeof layout.top === 'number' && Number.isFinite(layout.top)) celebrationTopY = layout.top;
+          if (typeof layout.bottom === 'number' && Number.isFinite(layout.bottom)) celebrationBottomY = layout.bottom;
+        } else if (typeof layout === 'number' && Number.isFinite(layout)) {
+          celebrationTopY = layout;
+        }
+      }
+      // The octopus grows from its table spot; the payer cup slides from
+      // wherever it ended up on the table.
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      const L = layout(width, height, options.bottomLimit);
+      celebStartOct = { x: L.cx, y: L.octY, r: clamp(width * 0.10, 36, 48) };
+      const payer = items.find((item) => item.isPayer);
+      celebPayer = payer || null;
+      celebStartCup = payer ? { x: payer.pos.x, y: payer.pos.y, r: payer.pos.r } : { x: width / 2, y: L.tableBottom - 40, r: 30 };
+      ctx.save();
+      ctx.font = '1000 19px system-ui, sans-serif';
+      celebrationBubbleTextW = ctx.measureText('오늘은 내가 쏜다!').width;
+      ctx.restore();
+      spawnConfetti();
+      playClap();
+      if (canvas.addEventListener) canvas.addEventListener('click', skipCelebration);
+    }
+
+    function skipCelebration() {
+      if (!celebrating) return;
+      finishCelebration();
+    }
+
+    function finishCelebration() {
+      if (!celebrating && celebrationDone) return;
+      celebrating = false;
+      celebrationDone = true;
+      if (canvas.removeEventListener) canvas.removeEventListener('click', skipCelebration);
+      if (!laughStarted) {
+        stopCelebrationAudio(clapAudio);
+        clapAudio = null;
+      }
+      finished = true;
+      // Keep the big laughing octopus and the glowing payer cup on screen
+      // as the result scene; the compact banner stays on top and the sound
+      // keeps looping.
+      drawCelebration(2.4);
+      if (celebrationSoundOn()) {
+        loopActive = true;
+        if (!laughPlaying) {
+          loopTimer = window.setTimeout(playCelebrationCycle, 1000);
+        }
+      }
+      if (options.onFinish) options.onFinish();
+    }
+
     function drawCountdown(elapsed) {
       const width = canvas.clientWidth; const height = canvas.clientHeight; const number = Math.max(1, 3 - Math.floor(elapsed)); const progress = elapsed % 1; const fontSize = Math.min(width, height) * 0.36 * (1.16 - progress * 0.16);
       ctx.save(); ctx.fillStyle = 'rgba(59,36,22,.18)'; ctx.beginPath(); ctx.arc(width / 2, height * 0.48, fontSize * 0.72, 0, Math.PI * 2); ctx.fill(); ctx.font = `1000 ${fontSize}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = Math.max(8, fontSize * 0.08); ctx.strokeStyle = ink; ctx.strokeText(String(number), width / 2, height * 0.48 + 2); ctx.fillStyle = '#fff'; ctx.fillText(String(number), width / 2, height * 0.48 + 2); ctx.restore();
@@ -3005,11 +3776,46 @@ window.OctopusGame = (() => {
       if (elapsed < 3) { const n = Math.max(1, 3 - Math.floor(elapsed)); if (n !== lastCountdownNumber) { lastCountdownNumber = n; if (options.onCountdown) options.onCountdown(n); } drawScene(0, elapsed, 'idle'); drawCountdown(elapsed); raf = requestAnimationFrame(frame); return; }
       if (!raceStarted) { raceStarted = true; if (options.onRaceStart) options.onRaceStart(); }
       if (elapsed < 5) { drawScene(0, elapsed, 'shuffle'); raf = requestAnimationFrame(frame); return; }
-      const t = elapsed - 5; drawScene(t, elapsed, 'play');
+      const t = elapsed - 5;
       const tokenDone = tokenTime !== null && t >= tokenTime + 0.6;
-      if (!tokenDone && t < maxTime + 0.6) raf = requestAnimationFrame(frame); else { finished = true; drawScene(Math.max(t, maxTime), elapsed, 'play'); if (options.onFinish) options.onFinish(); }
+      if (!tokenDone && t < maxTime + 0.6) { drawScene(t, elapsed, 'play'); raf = requestAnimationFrame(frame); return; }
+      if (!celebrating && !celebrationDone) {
+        finalT = Math.max(t, maxTime);
+        finalElapsed = elapsed;
+        startCelebration(now);
+      }
+      if (celebrating) {
+        celebT = (now - celebStartMs) / 1000;
+        if (celebT >= 0.8 && !laughStarted) {
+          laughStarted = true;
+          playLaugh();
+        }
+        drawCelebration(celebT);
+        if (celebT >= 2.6) finishCelebration();
+        raf = requestAnimationFrame(frame);
+        return;
+      }
+      if (celebrationDone) {
+        // Keep the scene alive while the result stays: the laugh text
+        // repeats with the looping sound.
+        celebT = (now - celebStartMs) / 1000;
+        drawCelebration(celebT);
+        raf = requestAnimationFrame(frame);
+      }
     }
-    function start() { cancelAnimationFrame(raf); finished = false; raceStarted = false; lastCountdownNumber = 0; tokenTime = null; setup(); startTime = performance.now(); raf = requestAnimationFrame(frame); }
+    function start() {
+      cancelAnimationFrame(raf);
+      finished = false; raceStarted = false; lastCountdownNumber = 0; tokenTime = null;
+      celebrating = false;
+      celebrationDone = false;
+      celebT = 0;
+      laughStarted = false;
+      celebrationTopY = 140;
+      celebrationBottomY = null;
+      stopCelebrationSound();
+      if (canvas.removeEventListener) canvas.removeEventListener('click', skipCelebration);
+      setup(); startTime = performance.now(); raf = requestAnimationFrame(frame);
+    }
     function onResize() {
       // Cup positions are computed once in setup(), but the table is laid
       // out fresh on every draw. If the viewport height changed after setup
@@ -3019,14 +3825,23 @@ window.OctopusGame = (() => {
       // result, so the draw order and the final state are never disturbed.
       if (!raceStarted && !finished && !items.some((item) => item.lifted)) {
         setup();
-      } else {
+      } else if (!celebrating && !celebrationDone) {
         resize(); drawScene(0, 0, 'idle');
+      } else {
+        // The celebration loop redraws the scene; don't flash the idle one.
+        resize();
       }
     }
-    function stop() { cancelAnimationFrame(raf); window.removeEventListener('resize', onResize); }
-    window.addEventListener('resize', onResize); setup(); return { start, stop };
+    function stop() {
+      cancelAnimationFrame(raf);
+      celebrating = false;
+      stopCelebrationSound();
+      if (canvas.removeEventListener) canvas.removeEventListener('click', skipCelebration);
+      window.removeEventListener('resize', onResize);
+    }
+    window.addEventListener('resize', onResize); setup(); return { start, stop, stopCelebration: stopCelebrationSound, startCelebrationLoop };
   }
-  return { create, createResultImageBlob };
+  return { create, createResultImageBlob, _test: { celebrationLayout } };
 })();
 
 </script>
@@ -3088,7 +3903,8 @@ window.PenguinGame = (() => {
 
   // A penguin: dark body, white belly, orange beak and feet, flippers that
   // lift when it flaps (teeter). rotation and flap are supplied by the caller.
-  function drawPenguin(ctx, x, y, r, rotation, flap, alpha) {
+  // celebrating: laughing face (closed happy eyes, big open mouth).
+  function drawPenguin(ctx, x, y, r, rotation, flap, alpha, celebrating) {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(rotation);
@@ -3110,14 +3926,33 @@ window.PenguinGame = (() => {
     // Belly.
     ctx.fillStyle = '#f8fafc';
     ctx.beginPath(); ctx.ellipse(0, r * 0.22, r * 0.5, r * 0.62, 0, 0, Math.PI * 2); ctx.fill();
-    // Eyes.
-    ctx.fillStyle = '#fff';
-    ctx.beginPath(); ctx.arc(-r * 0.28, -r * 0.34, r * 0.2, 0, Math.PI * 2); ctx.arc(r * 0.28, -r * 0.34, r * 0.2, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = ink;
-    ctx.beginPath(); ctx.arc(-r * 0.26, -r * 0.32, r * 0.1, 0, Math.PI * 2); ctx.arc(r * 0.3, -r * 0.32, r * 0.1, 0, Math.PI * 2); ctx.fill();
+    // Eyes: closed happy arcs while celebrating, open eyes otherwise.
+    if (celebrating) {
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = Math.max(2.4, r * 0.1);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(-r * 0.28, -r * 0.34, r * 0.13, Math.PI * 1.08, Math.PI * 1.92);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(r * 0.28, -r * 0.34, r * 0.13, Math.PI * 1.08, Math.PI * 1.92);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.arc(-r * 0.28, -r * 0.34, r * 0.2, 0, Math.PI * 2); ctx.arc(r * 0.28, -r * 0.34, r * 0.2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = ink;
+      ctx.beginPath(); ctx.arc(-r * 0.26, -r * 0.32, r * 0.1, 0, Math.PI * 2); ctx.arc(r * 0.3, -r * 0.32, r * 0.1, 0, Math.PI * 2); ctx.fill();
+    }
     // Beak.
     ctx.fillStyle = '#f59e0b';
     ctx.beginPath(); ctx.moveTo(-r * 0.16, -r * 0.14); ctx.lineTo(r * 0.16, -r * 0.14); ctx.lineTo(0, r * 0.06); ctx.closePath(); ctx.fill();
+    if (celebrating) {
+      // Big open laughing mouth with a tongue, below the beak.
+      ctx.fillStyle = '#7a2e1d';
+      ctx.beginPath(); ctx.ellipse(0, r * 0.34, r * 0.3, r * 0.22, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ff8fa3';
+      ctx.beginPath(); ctx.ellipse(0, r * 0.44, r * 0.18, r * 0.1, 0, 0, Math.PI * 2); ctx.fill();
+    }
     // Blush.
     ctx.fillStyle = 'rgba(255,120,150,.5)';
     ctx.beginPath(); ctx.ellipse(-r * 0.5, -r * 0.02, r * 0.12, r * 0.07, 0, 0, Math.PI * 2); ctx.ellipse(r * 0.5, -r * 0.02, r * 0.12, r * 0.07, 0, 0, Math.PI * 2); ctx.fill();
@@ -3205,6 +4040,21 @@ window.PenguinGame = (() => {
     let raf = 0; let items = []; let startTime = 0; let finished = false; let raceStarted = false; let lastCountdownNumber = 0;
     let teeterItem = null; let teeterStart = 0; let teeterFired = false;
     let cracks = [];
+    // Payer celebration (applause first, child laugh joins at full pop).
+    let celebrating = false;
+    let celebrationDone = false;
+    let finalT = 0;
+    let celebStartMs = 0;
+    let celebT = 0;
+    let laughStarted = false;
+    let laughPlaying = false;
+    let clapAudio = null;
+    let laughAudio = null;
+    let loopActive = false;
+    let loopTimer = 0;
+    let confetti = [];
+    let celebrationTopY = 140;
+    let celebrationBottomY = null;
 
     function resize() {
       const rect = canvas.getBoundingClientRect(); const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -3450,19 +4300,335 @@ window.PenguinGame = (() => {
       ctx.save(); ctx.fillStyle = 'rgba(59,36,22,.18)'; ctx.beginPath(); ctx.arc(width / 2, height * 0.48, fontSize * 0.72, 0, Math.PI * 2); ctx.fill(); ctx.font = `1000 ${fontSize}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = Math.max(8, fontSize * 0.08); ctx.strokeStyle = ink; ctx.strokeText(String(number), width / 2, height * 0.48 + 2); ctx.fillStyle = '#fff'; ctx.fillText(String(number), width / 2, height * 0.48 + 2); ctx.restore();
     }
 
+    // ---- Payer celebration ----
+    // Applause starts with the 0.8s grow; the child laugh joins at full pop.
+    // While the result screen stays, the same order repeats with a 1s gap.
+    function celebrationSoundOn() {
+      return typeof options.isSoundOn === 'function' ? options.isSoundOn() : true;
+    }
+
+    function makeCelebrationAudio(src) {
+      try {
+        if (typeof Audio === 'undefined' || !src) return null;
+        const audio = new Audio(src);
+        audio.volume = 0.9;
+        return audio;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function stopCelebrationAudio(audio) {
+      if (audio) {
+        try { audio.pause(); } catch (e) {}
+      }
+    }
+
+    function playClap() {
+      if (!celebrationSoundOn()) return;
+      stopCelebrationAudio(clapAudio);
+      clapAudio = makeCelebrationAudio(window.PayerCelebrationClap);
+      if (clapAudio) clapAudio.play().catch(() => {});
+    }
+
+    function onLaughEnded() {
+      laughPlaying = false;
+      if (!loopActive) return;
+      loopTimer = window.setTimeout(() => {
+        if (loopActive) playCelebrationCycle();
+      }, 1000);
+    }
+
+    function playLaugh() {
+      if (!celebrationSoundOn()) return;
+      stopCelebrationAudio(laughAudio);
+      laughAudio = makeCelebrationAudio(window.PayerCelebrationLaugh);
+      if (!laughAudio) return;
+      laughPlaying = true;
+      laughAudio.addEventListener('ended', onLaughEnded);
+      laughAudio.play().catch(() => {});
+    }
+
+    function playCelebrationCycle() {
+      if (!loopActive || !celebrationSoundOn()) return;
+      playClap();
+      window.setTimeout(() => {
+        if (loopActive && celebrationSoundOn()) playLaugh();
+      }, 800);
+    }
+
+    function stopCelebrationSound() {
+      loopActive = false;
+      if (loopTimer) {
+        window.clearTimeout(loopTimer);
+        loopTimer = 0;
+      }
+      stopCelebrationAudio(clapAudio);
+      stopCelebrationAudio(laughAudio);
+      clapAudio = null;
+      laughAudio = null;
+      laughPlaying = false;
+    }
+
+    function startCelebrationLoop() {
+      if (!celebrationDone || loopActive || !celebrationSoundOn()) return;
+      loopActive = true;
+      loopTimer = window.setTimeout(playCelebrationCycle, 600);
+    }
+
+    const CONFETTI_COLORS = ['#ff6b6b', '#ffd166', '#7ed957', '#4cc9f0', '#b388ff', '#ff8fa3'];
+
+    function spawnConfetti() {
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      confetti = Array.from({ length: 56 }, () => ({
+        x0: Math.random() * width,
+        y0: -20 - Math.random() * height * 0.35,
+        vy: 90 + Math.random() * 130,
+        sway: 1.5 + Math.random() * 2.5,
+        phase: Math.random() * Math.PI * 2,
+        rot: Math.random() * Math.PI,
+        spin: -2 + Math.random() * 4,
+        w: 7 + Math.random() * 6,
+        h: 9 + Math.random() * 6,
+        color: CONFETTI_COLORS[Math.floor(Math.random() * CONFETTI_COLORS.length)],
+      }));
+    }
+
+    function drawConfetti(celebT) {
+      ctx.save();
+      confetti.forEach((p) => {
+        const y = p.y0 + p.vy * celebT;
+        const x = p.x0 + Math.sin(celebT * p.sway + p.phase) * 14;
+        const alpha = celebT > 2.2 ? Math.max(0, (2.6 - celebT) / 0.4) : 1;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(x, y);
+        ctx.rotate(p.rot + celebT * p.spin);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        ctx.restore();
+      });
+      ctx.restore();
+    }
+
+    function drawHaParticles(celebT, cx, cy, radius) {
+      // "하하하!" floats on the penguin's left side, clear of the banner
+      // and the speech bubble on the right.
+      ctx.save();
+      ctx.font = '1000 24px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (let i = 0; i < 3; i += 1) {
+        const phase = (((celebT - 0.8 - i * 0.4) % 1.2) + 1.2) % 1.2;
+        const alpha = 1 - phase / 1.2;
+        const x = cx - radius * 1.35;
+        const y = cy - radius * (0.7 - i * 0.25) - phase * 36;
+        ctx.globalAlpha = Math.max(0, alpha);
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = ink;
+        ctx.strokeText('하하하!', x, y);
+        ctx.fillStyle = '#fff';
+        ctx.fillText('하하하!', x, y);
+      }
+      ctx.restore();
+    }
+
+    function drawSpeechBubble(cx, cy, radius, width) {
+      const text = '오늘은 내가 쏜다!';
+      ctx.save();
+      ctx.font = '1000 19px system-ui, sans-serif';
+      const textW = ctx.measureText(text).width;
+      const bw = textW + 30;
+      const bh = 42;
+      let bx = cx + radius * 0.45;
+      if (bx + bw > width - 8) bx = width - 8 - bw;
+      if (bx < 8) bx = 8;
+      const by = cy - radius * 1.15;
+      ctx.fillStyle = '#fff';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 3;
+      roundedRect(ctx, bx, by, bw, bh, 21);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(bx + bw * 0.3, by + bh - 2);
+      ctx.lineTo(bx + bw * 0.18, by + bh + 14);
+      ctx.lineTo(bx + bw * 0.48, by + bh - 2);
+      ctx.closePath();
+      ctx.fillStyle = '#fff';
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = ink;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, bx + bw / 2, by + bh / 2 + 1);
+      ctx.restore();
+    }
+
+    function drawCelebration(celebT) {
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      const L = layout(width, height, options.bottomLimit);
+      const overlayLimit = options.bottomLimit ?? (height - 100);
+
+      // The race-end scene, dimmed; the payer takes the spotlight.
+      drawScene(finalT);
+      ctx.save();
+      ctx.fillStyle = 'rgba(24,18,12,.38)';
+      ctx.fillRect(0, 0, width, height);
+      ctx.restore();
+
+      const payer = items.find((item) => item.isPayer);
+      if (!payer) return;
+      const grow = Math.min(1, celebT / 0.8);
+      const ease = 1 - Math.pow(1 - grow, 3);
+      const overshoot = grow >= 1
+        ? 1 + 0.06 * Math.sin((celebT - 0.8) * 10) * Math.exp(-(celebT - 0.8) * 3)
+        : 1;
+      // The big penguin lives in the free band between the status pill (top)
+      // and the compact payer banner (bottom), and stays the main visual.
+      const bandTop = celebrationTopY;
+      const bandBottom = celebrationBottomY ?? overlayLimit;
+      const bandH = Math.max(120, bandBottom - bandTop);
+      const targetR = clamp(width * 0.26, 60, 105);
+      const finalR = Math.max(60, Math.min(targetR, bandH * 0.34));
+      const baseR = clamp(L.floeR * (items.length > 8 ? 0.13 : 0.16), 15, 30);
+      const radius = baseR + (finalR - baseR) * ease * overshoot;
+      // The payer hops from its finish spot to center stage while growing.
+      const finishPos = positionAt(payer, finalT, L);
+      const cx = finishPos.x + (width / 2 - finishPos.x) * ease;
+      const cyTarget = bandTop + bandH * 0.52;
+      const cy = finishPos.y + (cyTarget - finishPos.y) * ease;
+      const bounce = celebT >= 0.8 ? Math.sin((celebT - 0.8) * 7) * radius * 0.05 : 0;
+
+      const glow = ctx.createRadialGradient
+        ? ctx.createRadialGradient(cx, cy, radius * 0.4, cx, cy, radius * 2.1)
+        : null;
+      if (glow) {
+        glow.addColorStop(0, 'rgba(255,209,102,.55)');
+        glow.addColorStop(1, 'rgba(255,209,102,0)');
+        ctx.save();
+        ctx.fillStyle = glow;
+        ctx.fillRect(cx - radius * 2.1, cy - radius * 2.1, radius * 4.2, radius * 4.2);
+        ctx.restore();
+      }
+
+      drawConfetti(celebT);
+      // Soft shadow under the big penguin.
+      ctx.save();
+      ctx.fillStyle = 'rgba(59,36,22,.2)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + bounce + radius * 0.95, radius * 0.76, radius * 0.22, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      // Flippers raised in joy once fully popped; a gentle wave after that.
+      const flap = celebT >= 0.8 ? 0.75 + 0.25 * Math.sin((celebT - 0.8) * 7) : 0.4;
+      drawPenguin(ctx, cx, cy + bounce, radius, 0, flap, 1, celebT >= 0.8);
+      if (celebT >= 0.8) {
+        // The laugh text repeats with the looping laugh sound; it rests
+        // during the breathing gap between loops.
+        if (celebrating || laughPlaying) drawHaParticles(celebT, cx, cy + bounce, radius);
+        drawSpeechBubble(cx, cy + bounce, radius, width);
+      }
+    }
+
+    function startCelebration(now) {
+      celebrating = true;
+      celebrationDone = false;
+      celebStartMs = now;
+      celebT = 0;
+      laughStarted = false;
+      if (typeof options.onCelebrationStart === 'function') {
+        const layoutResult = options.onCelebrationStart();
+        if (layoutResult && typeof layoutResult === 'object') {
+          if (typeof layoutResult.top === 'number' && Number.isFinite(layoutResult.top)) celebrationTopY = layoutResult.top;
+          if (typeof layoutResult.bottom === 'number' && Number.isFinite(layoutResult.bottom)) celebrationBottomY = layoutResult.bottom;
+        } else if (typeof layoutResult === 'number' && Number.isFinite(layoutResult)) {
+          celebrationTopY = layoutResult;
+        }
+      }
+      spawnConfetti();
+      playClap();
+      if (canvas.addEventListener) canvas.addEventListener('click', skipCelebration);
+    }
+
+    function skipCelebration() {
+      if (!celebrating) return;
+      finishCelebration();
+    }
+
+    function finishCelebration() {
+      if (!celebrating && celebrationDone) return;
+      celebrating = false;
+      celebrationDone = true;
+      if (canvas.removeEventListener) canvas.removeEventListener('click', skipCelebration);
+      if (!laughStarted) {
+        stopCelebrationAudio(clapAudio);
+        clapAudio = null;
+      }
+      finished = true;
+      // Keep the big laughing penguin on screen as the result scene;
+      // the compact banner stays on top and the sound keeps looping.
+      drawCelebration(2.4);
+      if (celebrationSoundOn()) {
+        loopActive = true;
+        if (!laughPlaying) {
+          loopTimer = window.setTimeout(playCelebrationCycle, 1000);
+        }
+      }
+      if (options.onFinish) options.onFinish();
+    }
+
     function frame(now) {
       const elapsed = (now - startTime) / 1000;
       if (elapsed < 3) { const n = Math.max(1, 3 - Math.floor(elapsed)); if (n !== lastCountdownNumber) { lastCountdownNumber = n; if (options.onCountdown) options.onCountdown(n); } drawScene(0); drawCountdown(elapsed); raf = requestAnimationFrame(frame); return; }
       if (!raceStarted) { raceStarted = true; if (options.onRaceStart) options.onRaceStart(); }
-      const t = elapsed - 3; drawScene(t);
-      if (t < maxTime + 0.6) raf = requestAnimationFrame(frame); else { finished = true; drawScene(maxTime + 0.6); if (options.onFinish) options.onFinish(); }
+      const t = elapsed - 3;
+      if (t < maxTime + 0.6) { drawScene(t); raf = requestAnimationFrame(frame); return; }
+      if (!celebrating && !celebrationDone) {
+        finalT = maxTime + 0.6;
+        startCelebration(now);
+      }
+      if (celebrating) {
+        celebT = (now - celebStartMs) / 1000;
+        if (celebT >= 0.8 && !laughStarted) {
+          laughStarted = true;
+          playLaugh();
+        }
+        drawCelebration(celebT);
+        if (celebT >= 2.6) finishCelebration();
+        raf = requestAnimationFrame(frame);
+        return;
+      }
+      if (celebrationDone) {
+        // Keep the scene alive while the result stays: the laugh text
+        // repeats with the looping sound.
+        celebT = (now - celebStartMs) / 1000;
+        drawCelebration(celebT);
+        raf = requestAnimationFrame(frame);
+      }
     }
 
-    function start() { cancelAnimationFrame(raf); finished = false; raceStarted = false; lastCountdownNumber = 0; setup(); startTime = performance.now(); raf = requestAnimationFrame(frame); }
-    function onResize() { resize(); drawScene(0); }
-    function stop() { cancelAnimationFrame(raf); window.removeEventListener('resize', onResize); }
+    function start() {
+      cancelAnimationFrame(raf);
+      finished = false; raceStarted = false; lastCountdownNumber = 0;
+      celebrating = false; celebrationDone = false; celebT = 0; laughStarted = false;
+      celebrationTopY = 140; celebrationBottomY = null;
+      stopCelebrationSound();
+      if (canvas.removeEventListener) canvas.removeEventListener('click', skipCelebration);
+      setup(); startTime = performance.now(); raf = requestAnimationFrame(frame);
+    }
+    function onResize() { resize(); if (!celebrating && !celebrationDone) drawScene(0); }
+    function stop() {
+      cancelAnimationFrame(raf);
+      celebrating = false;
+      stopCelebrationSound();
+      if (canvas.removeEventListener) canvas.removeEventListener('click', skipCelebration);
+      window.removeEventListener('resize', onResize);
+    }
 
-    window.addEventListener('resize', onResize); setup(); return { start, stop };
+    window.addEventListener('resize', onResize); setup(); return { start, stop, stopCelebration: stopCelebrationSound, startCelebrationLoop };
   }
 
   return { create, createResultImageBlob, _test: { radiusAt, positionAt, layout } };
@@ -3548,7 +4714,8 @@ window.CatGame = (() => {
 
   // A sitting cat, upright, tail wagging. Drawn so its lower body can be
   // covered by the box front, making it look like it sits IN the box.
-  function drawCat(ctx, x, y, r, color, tilt, tailPhase, alpha) {
+  // celebrating: laughing face (closed happy eyes, big open mouth).
+  function drawCat(ctx, x, y, r, color, tilt, tailPhase, alpha, celebrating) {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(tilt);
@@ -3577,10 +4744,28 @@ window.CatGame = (() => {
         ctx.beginPath(); ctx.moveTo(dx * r, -r * 1.28); ctx.lineTo(dx * r, -r * 1.08); ctx.stroke();
       });
     }
-    ctx.fillStyle = ink;
-    ctx.beginPath(); ctx.arc(-r * 0.22, -r * 0.78, r * 0.09, 0, Math.PI * 2); ctx.arc(r * 0.22, -r * 0.78, r * 0.09, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#fff';
-    ctx.beginPath(); ctx.arc(-r * 0.2, -r * 0.81, r * 0.035, 0, Math.PI * 2); ctx.arc(r * 0.24, -r * 0.81, r * 0.035, 0, Math.PI * 2); ctx.fill();
+    if (celebrating) {
+      // Laughing face: closed happy eyes.
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = Math.max(2.4, r * 0.1);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(-r * 0.22, -r * 0.78, r * 0.13, Math.PI * 1.08, Math.PI * 1.92);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(r * 0.22, -r * 0.78, r * 0.13, Math.PI * 1.08, Math.PI * 1.92);
+      ctx.stroke();
+      // Big open laughing mouth with a tongue, below the nose.
+      ctx.fillStyle = '#7a2e1d';
+      ctx.beginPath(); ctx.ellipse(0, -r * 0.36, r * 0.3, r * 0.2, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ff8fa3';
+      ctx.beginPath(); ctx.ellipse(0, -r * 0.28, r * 0.17, r * 0.09, 0, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.fillStyle = ink;
+      ctx.beginPath(); ctx.arc(-r * 0.22, -r * 0.78, r * 0.09, 0, Math.PI * 2); ctx.arc(r * 0.22, -r * 0.78, r * 0.09, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.arc(-r * 0.2, -r * 0.81, r * 0.035, 0, Math.PI * 2); ctx.arc(r * 0.24, -r * 0.81, r * 0.035, 0, Math.PI * 2); ctx.fill();
+    }
     ctx.fillStyle = '#f472b6';
     ctx.beginPath(); ctx.moveTo(-r * 0.09, -r * 0.6); ctx.lineTo(r * 0.09, -r * 0.6); ctx.lineTo(0, -r * 0.48); ctx.closePath(); ctx.fill();
     ctx.strokeStyle = 'rgba(59,36,22,.5)'; ctx.lineWidth = 1.5;
@@ -3728,6 +4913,21 @@ window.CatGame = (() => {
     let raf = 0; let items = []; let startTime = 0; let finished = false; let raceStarted = false; let lastCountdownNumber = 0;
     let bigNearMissItem = null; let bigNearMissStart = 0; let bigNearMissFired = false;
     let lastRevealAt = -10; let lastRevealItem = null;
+    // Payer celebration (applause first, child laugh joins at full pop).
+    let celebrating = false;
+    let celebrationDone = false;
+    let finalT = 0;
+    let celebStartMs = 0;
+    let celebT = 0;
+    let laughStarted = false;
+    let laughPlaying = false;
+    let clapAudio = null;
+    let laughAudio = null;
+    let loopActive = false;
+    let loopTimer = 0;
+    let confetti = [];
+    let celebrationTopY = 140;
+    let celebrationBottomY = null;
 
     function resize() {
       const rect = canvas.getBoundingClientRect(); const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -3888,19 +5088,339 @@ window.CatGame = (() => {
       ctx.save(); ctx.fillStyle = 'rgba(59,36,22,.18)'; ctx.beginPath(); ctx.arc(width / 2, height * 0.48, fontSize * 0.72, 0, Math.PI * 2); ctx.fill(); ctx.font = `1000 ${fontSize}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = Math.max(8, fontSize * 0.08); ctx.strokeStyle = ink; ctx.strokeText(String(number), width / 2, height * 0.48 + 2); ctx.fillStyle = '#fff'; ctx.fillText(String(number), width / 2, height * 0.48 + 2); ctx.restore();
     }
 
+    // ---- Payer celebration ----
+    // Applause starts with the 0.8s grow; the child laugh joins at full pop.
+    // While the result screen stays, the same order repeats with a 1s gap.
+    function celebrationSoundOn() {
+      return typeof options.isSoundOn === 'function' ? options.isSoundOn() : true;
+    }
+
+    function makeCelebrationAudio(src) {
+      try {
+        if (typeof Audio === 'undefined' || !src) return null;
+        const audio = new Audio(src);
+        audio.volume = 0.9;
+        return audio;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function stopCelebrationAudio(audio) {
+      if (audio) {
+        try { audio.pause(); } catch (e) {}
+      }
+    }
+
+    function playClap() {
+      if (!celebrationSoundOn()) return;
+      stopCelebrationAudio(clapAudio);
+      clapAudio = makeCelebrationAudio(window.PayerCelebrationClap);
+      if (clapAudio) clapAudio.play().catch(() => {});
+    }
+
+    function onLaughEnded() {
+      laughPlaying = false;
+      if (!loopActive) return;
+      loopTimer = window.setTimeout(() => {
+        if (loopActive) playCelebrationCycle();
+      }, 1000);
+    }
+
+    function playLaugh() {
+      if (!celebrationSoundOn()) return;
+      stopCelebrationAudio(laughAudio);
+      laughAudio = makeCelebrationAudio(window.PayerCelebrationLaugh);
+      if (!laughAudio) return;
+      laughPlaying = true;
+      laughAudio.addEventListener('ended', onLaughEnded);
+      laughAudio.play().catch(() => {});
+    }
+
+    function playCelebrationCycle() {
+      if (!loopActive || !celebrationSoundOn()) return;
+      playClap();
+      window.setTimeout(() => {
+        if (loopActive && celebrationSoundOn()) playLaugh();
+      }, 800);
+    }
+
+    function stopCelebrationSound() {
+      loopActive = false;
+      if (loopTimer) {
+        window.clearTimeout(loopTimer);
+        loopTimer = 0;
+      }
+      stopCelebrationAudio(clapAudio);
+      stopCelebrationAudio(laughAudio);
+      clapAudio = null;
+      laughAudio = null;
+      laughPlaying = false;
+    }
+
+    function startCelebrationLoop() {
+      if (!celebrationDone || loopActive || !celebrationSoundOn()) return;
+      loopActive = true;
+      loopTimer = window.setTimeout(playCelebrationCycle, 600);
+    }
+
+    const CONFETTI_COLORS = ['#ff6b6b', '#ffd166', '#7ed957', '#4cc9f0', '#b388ff', '#ff8fa3'];
+
+    function spawnConfetti() {
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      confetti = Array.from({ length: 56 }, () => ({
+        x0: Math.random() * width,
+        y0: -20 - Math.random() * height * 0.35,
+        vy: 90 + Math.random() * 130,
+        sway: 1.5 + Math.random() * 2.5,
+        phase: Math.random() * Math.PI * 2,
+        rot: Math.random() * Math.PI,
+        spin: -2 + Math.random() * 4,
+        w: 7 + Math.random() * 6,
+        h: 9 + Math.random() * 6,
+        color: CONFETTI_COLORS[Math.floor(Math.random() * CONFETTI_COLORS.length)],
+      }));
+    }
+
+    function drawConfetti(celebT) {
+      ctx.save();
+      confetti.forEach((p) => {
+        const y = p.y0 + p.vy * celebT;
+        const x = p.x0 + Math.sin(celebT * p.sway + p.phase) * 14;
+        const alpha = celebT > 2.2 ? Math.max(0, (2.6 - celebT) / 0.4) : 1;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(x, y);
+        ctx.rotate(p.rot + celebT * p.spin);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        ctx.restore();
+      });
+      ctx.restore();
+    }
+
+    function drawHaParticles(celebT, cx, cy, radius) {
+      // "하하하!" floats on the cat's left side, clear of the speech
+      // bubble on the right and the banner below.
+      ctx.save();
+      ctx.font = '1000 24px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (let i = 0; i < 3; i += 1) {
+        const phase = (((celebT - 0.8 - i * 0.4) % 1.2) + 1.2) % 1.2;
+        const alpha = 1 - phase / 1.2;
+        const x = cx - radius * 1.35;
+        const y = cy - radius * (0.7 - i * 0.25) - phase * 36;
+        ctx.globalAlpha = Math.max(0, alpha);
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = ink;
+        ctx.strokeText('하하하!', x, y);
+        ctx.fillStyle = '#fff';
+        ctx.fillText('하하하!', x, y);
+      }
+      ctx.restore();
+    }
+
+    function drawSpeechBubble(cx, cy, radius, width) {
+      const text = '오늘은 내가 쏜다!';
+      ctx.save();
+      ctx.font = '1000 19px system-ui, sans-serif';
+      const textW = ctx.measureText(text).width;
+      const bw = textW + 30;
+      const bh = 42;
+      let bx = cx + radius * 0.45;
+      if (bx + bw > width - 8) bx = width - 8 - bw;
+      if (bx < 8) bx = 8;
+      const by = cy - radius * 1.15;
+      ctx.fillStyle = '#fff';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 3;
+      roundedRect(ctx, bx, by, bw, bh, 21);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(bx + bw * 0.3, by + bh - 2);
+      ctx.lineTo(bx + bw * 0.18, by + bh + 14);
+      ctx.lineTo(bx + bw * 0.48, by + bh - 2);
+      ctx.closePath();
+      ctx.fillStyle = '#fff';
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = ink;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, bx + bw / 2, by + bh / 2 + 1);
+      ctx.restore();
+    }
+
+    function drawCelebration(celebT) {
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      const overlayLimit = options.bottomLimit ?? (height - 100);
+      drawScene(finalT);
+
+      // Dim the room and the other boxes; the payer takes the spotlight.
+      ctx.save();
+      ctx.fillStyle = 'rgba(24,18,12,.38)';
+      ctx.fillRect(0, 0, width, height);
+      ctx.restore();
+
+      const payer = items.find((item) => item.isPayer);
+      if (!payer) return;
+      const grow = Math.min(1, celebT / 0.8);
+      const ease = 1 - Math.pow(1 - grow, 3);
+      const overshoot = grow >= 1
+        ? 1 + 0.06 * Math.sin((celebT - 0.8) * 10) * Math.exp(-(celebT - 0.8) * 3)
+        : 1;
+      // The payer cat pops out of its own box and grows in the free band
+      // between the status pill (top) and the compact payer banner
+      // (bottom). The box stays below as the anchor: the cat rises out of
+      // a bright stage box at center, its lower body tucked behind the
+      // front panel like a cat sitting in its box.
+      const bandTop = celebrationTopY;
+      const bandBottom = celebrationBottomY ?? overlayLimit;
+      const bandH = Math.max(120, bandBottom - bandTop);
+      const targetR = clamp(width * 0.26, 60, 105);
+      const finalR = Math.max(60, Math.min(targetR, bandH * 0.34));
+      const boxW = clamp(bandH * 0.30, 84, 120);
+      const boxH = boxW * 0.74;
+      const baseR = boxW * 0.3;
+      const cx = width / 2;
+      const cyTarget = bandTop + bandH * 0.52;
+      const stageBoxY = cyTarget + finalR * 0.85 - 18 - boxH * 0.02;
+      const startY = stageBoxY + boxH * 0.32 - baseR * 0.2;
+      const radius = baseR + (finalR - baseR) * ease * overshoot;
+      const cy = startY + (cyTarget - startY) * ease;
+      const bounce = celebT >= 0.8 ? Math.sin((celebT - 0.8) * 7) * radius * 0.05 : 0;
+
+      const glow = ctx.createRadialGradient
+        ? ctx.createRadialGradient(cx, cy + bounce, radius * 0.4, cx, cy + bounce, radius * 2.1)
+        : null;
+      if (glow) {
+        glow.addColorStop(0, 'rgba(255,209,102,.55)');
+        glow.addColorStop(1, 'rgba(255,209,102,0)');
+        ctx.save();
+        ctx.fillStyle = glow;
+        ctx.fillRect(cx - radius * 2.1, cy + bounce - radius * 2.1, radius * 4.2, radius * 4.2);
+        ctx.restore();
+      }
+
+      drawConfetti(celebT);
+      // The payer's box, bright, as the anchor under the big cat. Its lid
+      // flips open as the cat grows out of it.
+      drawBoxBack(ctx, cx, stageBoxY, boxW, boxH, ease);
+      drawCat(ctx, cx, cy + bounce, radius, payer.color, 0, celebT * 3 + payer.phase, 1, celebT >= 0.8);
+      drawBoxFront(ctx, cx, stageBoxY, boxW, boxH);
+      drawNameLabel(ctx, cx, stageBoxY + boxH * 0.02, payer.name, true);
+      if (celebT >= 0.8) {
+        // The laugh text repeats with the looping laugh sound; it rests
+        // during the breathing gap between loops.
+        if (celebrating || laughPlaying) drawHaParticles(celebT, cx, cy + bounce, radius);
+        drawSpeechBubble(cx, cy + bounce, radius, width);
+      }
+    }
+
+    function startCelebration(now) {
+      celebrating = true;
+      celebrationDone = false;
+      celebStartMs = now;
+      celebT = 0;
+      laughStarted = false;
+      if (typeof options.onCelebrationStart === 'function') {
+        const layout = options.onCelebrationStart();
+        if (layout && typeof layout === 'object') {
+          if (typeof layout.top === 'number' && Number.isFinite(layout.top)) celebrationTopY = layout.top;
+          if (typeof layout.bottom === 'number' && Number.isFinite(layout.bottom)) celebrationBottomY = layout.bottom;
+        } else if (typeof layout === 'number' && Number.isFinite(layout)) {
+          celebrationTopY = layout;
+        }
+      }
+      spawnConfetti();
+      playClap();
+      if (canvas.addEventListener) canvas.addEventListener('click', skipCelebration);
+    }
+
+    function skipCelebration() {
+      if (!celebrating) return;
+      finishCelebration();
+    }
+
+    function finishCelebration() {
+      if (!celebrating && celebrationDone) return;
+      celebrating = false;
+      celebrationDone = true;
+      if (canvas.removeEventListener) canvas.removeEventListener('click', skipCelebration);
+      if (!laughStarted) {
+        stopCelebrationAudio(clapAudio);
+        clapAudio = null;
+      }
+      finished = true;
+      // Keep the big laughing cat on screen as the result scene;
+      // the compact banner stays on top and the sound keeps looping.
+      drawCelebration(2.4);
+      if (celebrationSoundOn()) {
+        loopActive = true;
+        if (!laughPlaying) {
+          loopTimer = window.setTimeout(playCelebrationCycle, 1000);
+        }
+      }
+      if (options.onFinish) options.onFinish();
+    }
+
     function frame(now) {
       const elapsed = (now - startTime) / 1000;
       if (elapsed < 3) { const n = Math.max(1, 3 - Math.floor(elapsed)); if (n !== lastCountdownNumber) { lastCountdownNumber = n; if (options.onCountdown) options.onCountdown(n); } drawScene(0); drawCountdown(elapsed); raf = requestAnimationFrame(frame); return; }
       if (!raceStarted) { raceStarted = true; if (options.onRaceStart) options.onRaceStart(); }
-      const t = elapsed - 3; drawScene(t);
-      if (t < maxTime + 0.6) raf = requestAnimationFrame(frame); else { finished = true; drawScene(maxTime + 0.6); if (options.onFinish) options.onFinish(); }
+      const t = elapsed - 3;
+      if (t < maxTime + 0.6) { drawScene(t); raf = requestAnimationFrame(frame); return; }
+      if (!celebrating && !celebrationDone) {
+        finalT = maxTime + 0.6;
+        startCelebration(now);
+      }
+      if (celebrating) {
+        celebT = (now - celebStartMs) / 1000;
+        if (celebT >= 0.8 && !laughStarted) {
+          laughStarted = true;
+          playLaugh();
+        }
+        drawCelebration(celebT);
+        if (celebT >= 2.6) finishCelebration();
+        raf = requestAnimationFrame(frame);
+        return;
+      }
+      if (celebrationDone) {
+        // Keep the scene alive while the result stays: the laugh text
+        // repeats with the looping sound.
+        celebT = (now - celebStartMs) / 1000;
+        drawCelebration(celebT);
+        raf = requestAnimationFrame(frame);
+      }
     }
 
-    function start() { cancelAnimationFrame(raf); finished = false; raceStarted = false; lastCountdownNumber = 0; setup(); startTime = performance.now(); raf = requestAnimationFrame(frame); }
-    function onResize() { resize(); drawScene(0); }
-    function stop() { cancelAnimationFrame(raf); window.removeEventListener('resize', onResize); }
+    function start() {
+      cancelAnimationFrame(raf);
+      finished = false; raceStarted = false; lastCountdownNumber = 0;
+      celebrating = false;
+      celebrationDone = false;
+      celebT = 0;
+      laughStarted = false;
+      celebrationTopY = 140;
+      celebrationBottomY = null;
+      stopCelebrationSound();
+      if (canvas.removeEventListener) canvas.removeEventListener('click', skipCelebration);
+      setup(); startTime = performance.now(); raf = requestAnimationFrame(frame);
+    }
+    function onResize() { resize(); if (!celebrating && !celebrationDone) drawScene(0); }
+    function stop() {
+      cancelAnimationFrame(raf);
+      celebrating = false;
+      stopCelebrationSound();
+      if (canvas.removeEventListener) canvas.removeEventListener('click', skipCelebration);
+      window.removeEventListener('resize', onResize);
+    }
 
-    window.addEventListener('resize', onResize); setup(); return { start, stop };
+    window.addEventListener('resize', onResize); setup(); return { start, stop, stopCelebration: stopCelebrationSound, startCelebrationLoop };
   }
 
   return { create, createResultImageBlob, _test: { layout, popAmount, wobbleAmount, lidAmount } };
@@ -3912,6 +5432,10 @@ window.CatGame = (() => {
 // Balloons float in a bright sky and pop one by one in the locked draw
 // order. The last balloon never pops — it stays, cries (it has to pay),
 // and gets a "물주" stamp. That is the payer.
+// Payer celebration (2026-12-09): after the last pop the payer balloon
+// grows big and laughs (tears of laughter, not crying) with applause +
+// a child laugh, gold glow, confetti, "하하하!" and "오늘은 내가 쏜다!".
+// Same structure as the slime celebration (src/slime-race.js).
 // The balloon is a single round body with a cute face — one simple shape,
 // so it draws cleanly and prettily. The face and the color are the drama:
 // as a balloon approaches its pop it swells bigger, its face goes from a
@@ -4042,9 +5566,11 @@ window.BalloonGame = (() => {
   // the body (telegraph); `throb` is a small scale oscillation (the
   // "울그락불그락" throb when highly swollen); `flush` (0-1) blends the
   // body toward red; `face` is 'calm' | 'uneasy' | 'nervous' | 'panic' |
-  // 'relieved' | 'crying'; `wobble` is a sideways sway in pixels; `t` is
-  // the game time (for the dripping tears). The payer cries (it has to
-  // pay) — no crown, no happy smile.
+  // 'relieved' | 'crying' | 'laughing'; `wobble` is a sideways sway in
+  // pixels; `t` is the game time (for the dripping tears); `noTag`
+  // skips the name tag (the celebration balloon — the name is already in
+  // the payer banner). The payer cries during the game (it has to pay)
+  // — no crown, no happy smile — but laughs in the celebration.
   function drawBalloon(ctx, x, y, s, color, name, opts) {
     const o = opts || {};
     const swell = o.swell || 0;
@@ -4056,19 +5582,22 @@ window.BalloonGame = (() => {
     if (o.dimmed) ctx.globalAlpha = 0.45;
     ctx.translate(x + wob, y);
     ctx.scale(scale, scale);
-    // String (a gentle wave) + name tag hanging from it.
+    // String (a gentle wave) + name tag hanging from it. The celebration
+    // balloon skips the tag (the name is already in the payer banner).
     const strLen = s * 1.15;
     ctx.strokeStyle = 'rgba(59,36,22,.55)'; ctx.lineWidth = Math.max(1.5, s * 0.05); ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(0, s * 0.95);
     ctx.bezierCurveTo(s * 0.12, s * 1.3, -s * 0.12, s * 1.6, 0, s * 1.15 + strLen * 0.45);
     ctx.stroke();
-    const tagY = s * 1.15 + strLen * 0.45;
-    const tagW = Math.min(ctx.measureText(name).width + 14, 86);
-    ctx.fillStyle = 'rgba(255,253,244,.96)'; ctx.strokeStyle = ink; ctx.lineWidth = 2;
-    roundedRect(ctx, -tagW / 2, tagY - 9, tagW, 18, 9); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = ink; ctx.font = '1000 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(name, 0, tagY + 0.5);
+    if (!o.noTag) {
+      const tagY = s * 1.15 + strLen * 0.45;
+      const tagW = Math.min(ctx.measureText(name).width + 14, 86);
+      ctx.fillStyle = 'rgba(255,253,244,.96)'; ctx.strokeStyle = ink; ctx.lineWidth = 2;
+      roundedRect(ctx, -tagW / 2, tagY - 9, tagW, 18, 9); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = ink; ctx.font = '1000 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(name, 0, tagY + 0.5);
+    }
     // Knot.
     ctx.fillStyle = flush > 0 ? mixColor(color, flush) : color; ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1.5, s * 0.06);
     ctx.beginPath(); ctx.moveTo(-s * 0.16, s * 0.92); ctx.lineTo(s * 0.16, s * 0.92); ctx.lineTo(0, s * 1.12); ctx.closePath(); ctx.fill(); ctx.stroke();
@@ -4083,9 +5612,22 @@ window.BalloonGame = (() => {
     // mouth), panic (very wide eyes, an "o" mouth, a sweat drop),
     // relieved (closed happy eyes, a soft smile — after the sigh), crying
     // (downturned "ㅠㅠ" eyes, tears, a frown — the payer, who has to
-    // pay). The eyes grow continuously with the swell, so the change is
-    // gradual even inside one face state.
-    if (face === 'crying') {
+    // pay), laughing (closed happy eyes, a big open laughing mouth,
+    // tears of laughter — the celebration). The eyes grow continuously
+    // with the swell, so the change is gradual even inside one face state.
+    if (face === 'laughing') {
+      // Laughing face: closed happy eyes ("^^"), a big open laughing
+      // mouth with a tongue, and tears of laughter at the eye corners.
+      ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1.6, s * 0.06); ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(-s * 0.28, -s * 0.1, s * 0.14, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
+      ctx.beginPath(); ctx.arc(s * 0.28, -s * 0.1, s * 0.14, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
+      ctx.fillStyle = '#7a2e1d';
+      ctx.beginPath(); ctx.ellipse(0, s * 0.3, s * 0.26, s * 0.2, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ff8fa3';
+      ctx.beginPath(); ctx.ellipse(0, s * 0.38, s * 0.15, s * 0.09, 0, 0, Math.PI * 2); ctx.fill();
+      drawTear(ctx, -s * 0.5, -s * 0.06, s * 0.09);
+      drawTear(ctx, s * 0.5, -s * 0.06, s * 0.09);
+    } else if (face === 'crying') {
       const tt = o.t || 0;
       // Sad eyebrows: two thick lines slanting down toward the center —
       // the clearest "I lost" cue.
@@ -4248,6 +5790,21 @@ window.BalloonGame = (() => {
     const ctx = canvas.getContext('2d');
     let raf = 0; let items = []; let startTime = 0; let finished = false; let raceStarted = false; let lastCountdownNumber = 0;
     let nearMissItem = null; let nearMissStart = -1; let nearMissFired = false; let nearMissSighed = false;
+    // Payer celebration (applause first, child laugh joins at full pop).
+    let celebrating = false;
+    let celebrationDone = false;
+    let finalT = 0;
+    let celebStartMs = 0;
+    let celebT = 0;
+    let laughStarted = false;
+    let laughPlaying = false;
+    let clapAudio = null;
+    let laughAudio = null;
+    let loopActive = false;
+    let loopTimer = 0;
+    let confetti = [];
+    let celebrationTopY = 140;
+    let celebrationBottomY = null;
 
     function resize() {
       const rect = canvas.getBoundingClientRect(); const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -4489,29 +6046,347 @@ window.BalloonGame = (() => {
       }
     }
 
+    // ---- Payer celebration ----
+    // Applause starts with the 0.8s grow; the child laugh joins at full pop.
+    // While the result screen stays, the same order repeats with a 1s gap.
+    // Mirrors the slime celebration (src/slime-race.js).
+    function celebrationSoundOn() {
+      return typeof options.isSoundOn === 'function' ? options.isSoundOn() : true;
+    }
+
+    function makeCelebrationAudio(src) {
+      try {
+        if (typeof Audio === 'undefined' || !src) return null;
+        const audio = new Audio(src);
+        audio.volume = 0.9;
+        return audio;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function stopCelebrationAudio(audio) {
+      if (audio) {
+        try { audio.pause(); } catch (e) {}
+      }
+    }
+
+    function playClap() {
+      if (!celebrationSoundOn()) return;
+      stopCelebrationAudio(clapAudio);
+      clapAudio = makeCelebrationAudio(window.PayerCelebrationClap);
+      if (clapAudio) clapAudio.play().catch(() => {});
+    }
+
+    function onLaughEnded() {
+      laughPlaying = false;
+      if (!loopActive) return;
+      loopTimer = window.setTimeout(() => {
+        if (loopActive) playCelebrationCycle();
+      }, 1000);
+    }
+
+    function playLaugh() {
+      if (!celebrationSoundOn()) return;
+      stopCelebrationAudio(laughAudio);
+      laughAudio = makeCelebrationAudio(window.PayerCelebrationLaugh);
+      if (!laughAudio) return;
+      laughPlaying = true;
+      laughAudio.addEventListener('ended', onLaughEnded);
+      laughAudio.play().catch(() => {});
+    }
+
+    function playCelebrationCycle() {
+      if (!loopActive || !celebrationSoundOn()) return;
+      playClap();
+      window.setTimeout(() => {
+        if (loopActive && celebrationSoundOn()) playLaugh();
+      }, 800);
+    }
+
+    function stopCelebrationSound() {
+      loopActive = false;
+      if (loopTimer) {
+        window.clearTimeout(loopTimer);
+        loopTimer = 0;
+      }
+      stopCelebrationAudio(clapAudio);
+      stopCelebrationAudio(laughAudio);
+      clapAudio = null;
+      laughAudio = null;
+      laughPlaying = false;
+    }
+
+    function startCelebrationLoop() {
+      if (!celebrationDone || loopActive || !celebrationSoundOn()) return;
+      loopActive = true;
+      loopTimer = window.setTimeout(playCelebrationCycle, 600);
+    }
+
+    const CONFETTI_COLORS = ['#ff6b6b', '#ffd166', '#7ed957', '#4cc9f0', '#b388ff', '#ff8fa3'];
+
+    function spawnConfetti() {
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      confetti = Array.from({ length: 56 }, () => ({
+        x0: Math.random() * width,
+        y0: -20 - Math.random() * height * 0.35,
+        vy: 90 + Math.random() * 130,
+        sway: 1.5 + Math.random() * 2.5,
+        phase: Math.random() * Math.PI * 2,
+        rot: Math.random() * Math.PI,
+        spin: -2 + Math.random() * 4,
+        w: 7 + Math.random() * 6,
+        h: 9 + Math.random() * 6,
+        color: CONFETTI_COLORS[Math.floor(Math.random() * CONFETTI_COLORS.length)],
+      }));
+    }
+
+    function drawConfetti(celebT) {
+      ctx.save();
+      confetti.forEach((p) => {
+        const y = p.y0 + p.vy * celebT;
+        const x = p.x0 + Math.sin(celebT * p.sway + p.phase) * 14;
+        const alpha = celebT > 2.2 ? Math.max(0, (2.6 - celebT) / 0.4) : 1;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(x, y);
+        ctx.rotate(p.rot + celebT * p.spin);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        ctx.restore();
+      });
+      ctx.restore();
+    }
+
+    function drawHaParticles(celebT, cx, cy, s) {
+      // "하하하!" floats on the balloon's left side, clear of the banner
+      // below and the speech bubble on the right.
+      ctx.save();
+      ctx.font = '1000 24px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (let i = 0; i < 3; i += 1) {
+        const phase = (((celebT - 0.8 - i * 0.4) % 1.2) + 1.2) % 1.2;
+        const alpha = 1 - phase / 1.2;
+        const x = cx - s * 1.35;
+        const y = cy - s * (0.7 - i * 0.25) - phase * 36;
+        ctx.globalAlpha = Math.max(0, alpha);
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = ink;
+        ctx.strokeText('하하하!', x, y);
+        ctx.fillStyle = '#fff';
+        ctx.fillText('하하하!', x, y);
+      }
+      ctx.restore();
+    }
+
+    function drawSpeechBubble(cx, cy, s, width) {
+      const text = '오늘은 내가 쏜다!';
+      ctx.save();
+      ctx.font = '1000 19px system-ui, sans-serif';
+      const textW = ctx.measureText(text).width;
+      const bw = textW + 30;
+      const bh = 42;
+      let bx = cx + s * 0.45;
+      if (bx + bw > width - 8) bx = width - 8 - bw;
+      if (bx < 8) bx = 8;
+      const by = cy - s * 1.15;
+      ctx.fillStyle = '#fff';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 3;
+      roundedRect(ctx, bx, by, bw, bh, 21);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(bx + bw * 0.3, by + bh - 2);
+      ctx.lineTo(bx + bw * 0.18, by + bh + 14);
+      ctx.lineTo(bx + bw * 0.48, by + bh - 2);
+      ctx.closePath();
+      ctx.fillStyle = '#fff';
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = ink;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, bx + bw / 2, by + bh / 2 + 1);
+      ctx.restore();
+    }
+
+    function drawCelebration(celebT) {
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      const L = layout(width, height, options.bottomLimit, items.length);
+      const overlayLimit = options.bottomLimit ?? (height - 100);
+      drawScene(finalT);
+
+      // Dim the sky and the popped balloons; the payer takes the spotlight.
+      ctx.save();
+      ctx.fillStyle = 'rgba(24,18,12,.38)';
+      ctx.fillRect(0, 0, width, height);
+      ctx.restore();
+
+      const payer = items.find((item) => item.isPayer);
+      if (!payer) return;
+      const cell = L.cells[payer.lane];
+      const grow = Math.min(1, celebT / 0.8);
+      const ease = 1 - Math.pow(1 - grow, 3);
+      const overshoot = grow >= 1
+        ? 1 + 0.06 * Math.sin((celebT - 0.8) * 10) * Math.exp(-(celebT - 0.8) * 3)
+        : 1;
+      // The big balloon lives in the free band between the status pill (top)
+      // and the compact payer banner (bottom), and stays the main visual.
+      // The body reaches 1.12s above center and the string + tag reach
+      // 1.76s below, so the whole balloon is ~2.88s tall.
+      const bandTop = celebrationTopY;
+      const bandBottom = celebrationBottomY ?? overlayLimit;
+      const bandH = Math.max(120, bandBottom - bandTop);
+      const targetS = clamp(width * 0.26, 50, 105);
+      const finalS = Math.max(50, Math.min(targetS, bandH * 0.26));
+      const baseS = L.s;
+      const s = baseS + (finalS - baseS) * ease * overshoot;
+      // The payer hops from its grid cell to center stage while growing.
+      // A cell can sit behind the bottom banner, so the hop starts from
+      // the cell position clamped into the free band.
+      const startX = cell.x;
+      const startY = clamp(cell.y, bandTop + baseS * 1.2, bandBottom - baseS * 1.8);
+      const cx = startX + (width / 2 - startX) * ease;
+      const cyTarget = bandTop + bandH * 0.52;
+      const cy = startY + (cyTarget - startY) * ease;
+      const bounce = celebT >= 0.8 ? Math.sin((celebT - 0.8) * 7) * s * 0.05 : 0;
+
+      const glow = ctx.createRadialGradient
+        ? ctx.createRadialGradient(cx, cy, s * 0.4, cx, cy, s * 2.1)
+        : null;
+      if (glow) {
+        glow.addColorStop(0, 'rgba(255,209,102,.55)');
+        glow.addColorStop(1, 'rgba(255,209,102,0)');
+        ctx.save();
+        ctx.fillStyle = glow;
+        ctx.fillRect(cx - s * 2.1, cy - s * 2.1, s * 4.2, s * 4.2);
+        ctx.restore();
+      }
+
+      drawConfetti(celebT);
+      drawBalloon(ctx, cx, cy + bounce, s, payer.color, payer.name, {
+        face: 'laughing', t: celebT, noTag: true,
+      });
+      if (celebT >= 0.8) {
+        // The laugh text repeats with the looping laugh sound; it rests
+        // during the breathing gap between loops.
+        if (celebrating || laughPlaying) drawHaParticles(celebT, cx, cy + bounce, s);
+        drawSpeechBubble(cx, cy + bounce, s, width);
+      }
+    }
+
+    function startCelebration(now) {
+      celebrating = true;
+      celebrationDone = false;
+      celebStartMs = now;
+      celebT = 0;
+      laughStarted = false;
+      if (typeof options.onCelebrationStart === 'function') {
+        const layout = options.onCelebrationStart();
+        if (layout && typeof layout === 'object') {
+          if (typeof layout.top === 'number' && Number.isFinite(layout.top)) celebrationTopY = layout.top;
+          if (typeof layout.bottom === 'number' && Number.isFinite(layout.bottom)) celebrationBottomY = layout.bottom;
+        } else if (typeof layout === 'number' && Number.isFinite(layout)) {
+          celebrationTopY = layout;
+        }
+      }
+      spawnConfetti();
+      playClap();
+      if (canvas.addEventListener) canvas.addEventListener('click', skipCelebration);
+    }
+
+    function skipCelebration() {
+      if (!celebrating) return;
+      finishCelebration();
+    }
+
+    function finishCelebration() {
+      if (!celebrating && celebrationDone) return;
+      celebrating = false;
+      celebrationDone = true;
+      if (canvas.removeEventListener) canvas.removeEventListener('click', skipCelebration);
+      if (!laughStarted) {
+        stopCelebrationAudio(clapAudio);
+        clapAudio = null;
+      }
+      finished = true;
+      // Keep the big laughing balloon on screen as the result scene;
+      // the compact banner stays on top and the sound keeps looping.
+      drawCelebration(2.4);
+      if (celebrationSoundOn()) {
+        loopActive = true;
+        if (!laughPlaying) {
+          loopTimer = window.setTimeout(playCelebrationCycle, 1000);
+        }
+      }
+      if (options.onFinish) options.onFinish();
+    }
+
     function frame(now) {
       const elapsed = (now - startTime) / 1000;
       if (elapsed < 3) { drawCountdown(elapsed); raf = requestAnimationFrame(frame); return; }
       const t = elapsed - 3;
       if (!raceStarted) { raceStarted = true; if (options.onRaceStart) options.onRaceStart(); }
-      drawScene(t);
-      if (t < maxTime + 0.6) raf = requestAnimationFrame(frame);
-      else { finished = true; drawScene(maxTime + 0.6); if (options.onFinish) options.onFinish(); }
+      if (t < maxTime + 0.6) {
+        drawScene(t);
+        raf = requestAnimationFrame(frame);
+        return;
+      }
+      if (!celebrating && !celebrationDone) {
+        finalT = maxTime + 0.6;
+        startCelebration(now);
+      }
+      if (celebrating) {
+        celebT = (now - celebStartMs) / 1000;
+        if (celebT >= 0.8 && !laughStarted) {
+          laughStarted = true;
+          playLaugh();
+        }
+        drawCelebration(celebT);
+        if (celebT >= 2.6) finishCelebration();
+        raf = requestAnimationFrame(frame);
+        return;
+      }
+      if (celebrationDone) {
+        // Keep the scene alive while the result stays: the laugh text
+        // repeats with the looping sound.
+        celebT = (now - celebStartMs) / 1000;
+        drawCelebration(celebT);
+        raf = requestAnimationFrame(frame);
+      }
     }
 
     function start() {
       cancelAnimationFrame(raf);
       finished = false; raceStarted = false; lastCountdownNumber = 0;
+      celebrating = false;
+      celebrationDone = false;
+      celebT = 0;
+      laughStarted = false;
+      celebrationTopY = 140;
+      celebrationBottomY = null;
+      stopCelebrationSound();
+      if (canvas.removeEventListener) canvas.removeEventListener('click', skipCelebration);
       setup();
       startTime = performance.now();
       raf = requestAnimationFrame(frame);
     }
-    function onResize() { resize(); drawScene(0); }
-    function stop() { cancelAnimationFrame(raf); window.removeEventListener('resize', onResize); }
+    function onResize() { resize(); if (!celebrating && !celebrationDone) drawScene(0); }
+    function stop() {
+      cancelAnimationFrame(raf);
+      celebrating = false;
+      stopCelebrationSound();
+      if (canvas.removeEventListener) canvas.removeEventListener('click', skipCelebration);
+      window.removeEventListener('resize', onResize);
+    }
     window.addEventListener('resize', onResize);
     setup();
     // _items is a test hook (the app only uses start/stop).
-    return { start, stop, get _items() { return items; } };
+    return { start, stop, stopCelebration: stopCelebrationSound, startCelebrationLoop, get _items() { return items; } };
   }
 
   return { create, createResultImageBlob, _test: { layout, swellAmount, mixColor, faceFor, flickerAt, drawBalloon } };
@@ -4643,9 +6518,11 @@ window.MoleGame = (() => {
   // A proper mole (no name tag — the tag is drawn separately in the
   // scene, outside the clip, so it moves with the mole). `amount` (0-1)
   // is how far it has risen out of its hole; `face` is 'calm' |
-  // 'sheepish' | 'proud'; `golden` draws the golden bean; `glint` adds
-  // sparkles; `bean` (default true) draws the bean. A regular peek
-  // ("나올까 말까" hesitation) has NO bean — the mole peeks out
+  // 'sheepish' | 'proud' | 'laughing'; `golden` draws the golden bean;
+  // `glint` adds sparkles; `bean` (default true) draws the bean.
+  // `beanRaise` (0-1) lifts the bean up like a trophy with the right paw
+  // (the celebration laugh) so the open laughing mouth stays visible.
+  // A regular peek ("나올까 말까" hesitation) has NO bean — the mole peeks out
   // empty-pawed, so the audience cannot learn it holds a normal bean.
   // Only a real pop-up (and the hero's one-time fake-out peek) shows a
   // bean. The defining features: a long pointed pink snout, tiny beady
@@ -4685,21 +6562,37 @@ window.MoleGame = (() => {
       ctx.beginPath(); ctx.moveTo(x + s * 0.12, my + dy * s); ctx.lineTo(x + s * 0.44, my + (dy - 0.08) * s); ctx.stroke();
     });
     // Tiny beady eyes (moles are nearly blind) on either side of the
-    // snout, with a tiny highlight.
-    ctx.fillStyle = ink;
-    ctx.beginPath(); ctx.arc(x - s * 0.3, my - s * 0.15, s * 0.04, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(x + s * 0.3, my - s * 0.15, s * 0.04, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#fff';
-    ctx.beginPath(); ctx.arc(x - s * 0.29, my - s * 0.16, s * 0.015, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(x + s * 0.31, my - s * 0.16, s * 0.015, 0, Math.PI * 2); ctx.fill();
-    // Buck teeth: two prominent white rectangles below the snout.
-    ctx.fillStyle = '#fff'; ctx.strokeStyle = ink; ctx.lineWidth = 1;
-    roundedRect(ctx, x - s * 0.12, my + s * 0.1, s * 0.11, s * 0.18, 2); ctx.fill(); ctx.stroke();
-    roundedRect(ctx, x + s * 0.01, my + s * 0.1, s * 0.11, s * 0.18, 2); ctx.fill(); ctx.stroke();
+    // snout, with a tiny highlight. When laughing, the eyes close into
+    // happy arcs instead.
+    if (face === 'laughing') {
+      ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1.8, s * 0.07); ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(x - s * 0.3, my - s * 0.15, s * 0.09, Math.PI * 1.08, Math.PI * 1.92); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x + s * 0.3, my - s * 0.15, s * 0.09, Math.PI * 1.08, Math.PI * 1.92); ctx.stroke();
+    } else {
+      ctx.fillStyle = ink;
+      ctx.beginPath(); ctx.arc(x - s * 0.3, my - s * 0.15, s * 0.04, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x + s * 0.3, my - s * 0.15, s * 0.04, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.arc(x - s * 0.29, my - s * 0.16, s * 0.015, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x + s * 0.31, my - s * 0.16, s * 0.015, 0, Math.PI * 2); ctx.fill();
+    }
+    // Buck teeth: two prominent white rectangles below the snout. The
+    // laughing mole hides them behind its big open mouth.
+    if (face !== 'laughing') {
+      ctx.fillStyle = '#fff'; ctx.strokeStyle = ink; ctx.lineWidth = 1;
+      roundedRect(ctx, x - s * 0.12, my + s * 0.1, s * 0.11, s * 0.18, 2); ctx.fill(); ctx.stroke();
+      roundedRect(ctx, x + s * 0.01, my + s * 0.1, s * 0.11, s * 0.18, 2); ctx.fill(); ctx.stroke();
+    }
     // Mouth: a smile (calm), a flat sheepish line (sheepish), a big smile
-    // (proud). The payer also gets a sweat drop (nervous).
+    // (proud), a big open laughing mouth with a tongue (laughing). The
+    // payer also gets a sweat drop (nervous) — but not while laughing.
     ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1.4, s * 0.055); ctx.lineCap = 'round';
-    if (face === 'sheepish') {
+    if (face === 'laughing') {
+      ctx.fillStyle = '#7a2e1d';
+      ctx.beginPath(); ctx.ellipse(x, my + s * 0.32, s * 0.22, s * 0.16, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ff8fa3';
+      ctx.beginPath(); ctx.ellipse(x, my + s * 0.38, s * 0.13, s * 0.07, 0, 0, Math.PI * 2); ctx.fill();
+    } else if (face === 'sheepish') {
       ctx.beginPath(); ctx.moveTo(x - s * 0.14, my + s * 0.36); ctx.lineTo(x + s * 0.14, my + s * 0.36); ctx.stroke();
     } else if (face === 'proud') {
       ctx.beginPath(); ctx.arc(x, my + s * 0.28, s * 0.16, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
@@ -4718,33 +6611,52 @@ window.MoleGame = (() => {
     // three claws each. When the mole holds a bean, the paws cup it from
     // the sides. When it peeks empty-pawed (no bean), the paws are tucked
     // in, resting on the hole's edge as if the mole is pulling itself up.
+    // When the mole is laughing (the celebration), it holds the golden
+    // bean up high like a trophy: the right paw rises and the bean moves
+    // with it (beanRaise 0-1 interpolates the hold), so the big laughing
+    // mouth stays visible instead of hiding behind the bean.
     const pawX = hasBean ? s * 0.48 : s * 0.35;
     const pawY = hasBean ? s * 0.38 : s * 0.5;
+    const raise = clamp(o.beanRaise || 0, 0, 1);
+    const rpx = lerp(x + pawX, x + s * 0.55, raise);
+    const rpy = lerp(my + pawY, my - s * 0.28, raise);
     ctx.fillStyle = MOLE_FUR; ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1.5, s * 0.06);
     ctx.save();
     ctx.translate(x - pawX, my + pawY); ctx.rotate(0.35);
     ctx.beginPath(); ctx.ellipse(0, 0, s * 0.22, s * 0.15, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.restore();
     ctx.save();
-    ctx.translate(x + pawX, my + pawY); ctx.rotate(-0.35);
+    ctx.translate(rpx, rpy); ctx.rotate(lerp(-0.35, -0.6, raise));
     ctx.beginPath(); ctx.ellipse(0, 0, s * 0.22, s * 0.15, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.restore();
-    // Claws: three short lines at the outer edge of each paw.
+    // Claws: three short lines at the outer edge of each paw. The raised
+    // paw's claws point up toward the bean it is holding.
     ctx.strokeStyle = '#e8dcc8'; ctx.lineWidth = Math.max(1.2, s * 0.04); ctx.lineCap = 'round';
     for (let i = -1; i <= 1; i += 1) {
       ctx.beginPath();
       ctx.moveTo(x - pawX - s * 0.18, my + pawY - s * 0.08 + i * s * 0.07);
       ctx.lineTo(x - pawX - s * 0.3, my + pawY - s * 0.1 + i * s * 0.07);
       ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(x + pawX + s * 0.18, my + pawY - s * 0.08 + i * s * 0.07);
-      ctx.lineTo(x + pawX + s * 0.3, my + pawY - s * 0.1 + i * s * 0.07);
-      ctx.stroke();
+      if (raise >= 0.5) {
+        ctx.beginPath();
+        ctx.moveTo(rpx - s * 0.05 + i * s * 0.07, rpy - s * 0.1);
+        ctx.lineTo(rpx - s * 0.03 + i * s * 0.07, rpy - s * 0.24);
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(x + pawX + s * 0.18, my + pawY - s * 0.08 + i * s * 0.07);
+        ctx.lineTo(x + pawX + s * 0.3, my + pawY - s * 0.1 + i * s * 0.07);
+        ctx.stroke();
+      }
     }
     // The bean, held between the big paws — only when the mole comes out
     // for real (or during the hero's one-time fake-out peek). A regular
     // peek shows no bean, so the audience cannot learn it is a normal bean.
-    if (hasBean) drawBean(ctx, x, my + s * 0.36, s, o.golden, o.glint);
+    if (hasBean) {
+      const beanX = lerp(x, x + s * 0.68, raise);
+      const beanY = lerp(my + s * 0.36, my - s * 0.55, raise);
+      drawBean(ctx, beanX, beanY, lerp(s, s * 0.8, raise), o.golden, o.glint);
+    }
     ctx.restore();
   }
 
@@ -4809,6 +6721,21 @@ window.MoleGame = (() => {
     let nearMissItem = null; let nearMissStart = -1; let nearMissFired = false; let nearMissRevealed = false;
     let occupiedHoles = new Set();
     let prevRemaining = -1; let duelPeekDone = false;
+    // Payer celebration (applause first, child laugh joins at full pop).
+    let celebrating = false;
+    let celebrationDone = false;
+    let finalT = 0;
+    let celebStartMs = 0;
+    let celebT = 0;
+    let laughStarted = false;
+    let laughPlaying = false;
+    let clapAudio = null;
+    let laughAudio = null;
+    let loopActive = false;
+    let loopTimer = 0;
+    let confetti = [];
+    let celebrationTopY = 140;
+    let celebrationBottomY = null;
 
     function resize() {
       const rect = canvas.getBoundingClientRect(); const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -5121,6 +7048,303 @@ window.MoleGame = (() => {
       }
     }
 
+    // ---- Payer celebration ----
+    // Applause starts with the 0.8s grow; the child laugh joins at full pop.
+    // While the result screen stays, the same order repeats with a 1s gap.
+    function celebrationSoundOn() {
+      return typeof options.isSoundOn === 'function' ? options.isSoundOn() : true;
+    }
+
+    function makeCelebrationAudio(src) {
+      try {
+        if (typeof Audio === 'undefined' || !src) return null;
+        const audio = new Audio(src);
+        audio.volume = 0.9;
+        return audio;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function stopCelebrationAudio(audio) {
+      if (audio) {
+        try { audio.pause(); } catch (e) {}
+      }
+    }
+
+    function playClap() {
+      if (!celebrationSoundOn()) return;
+      stopCelebrationAudio(clapAudio);
+      clapAudio = makeCelebrationAudio(window.PayerCelebrationClap);
+      if (clapAudio) clapAudio.play().catch(() => {});
+    }
+
+    function onLaughEnded() {
+      laughPlaying = false;
+      if (!loopActive) return;
+      loopTimer = window.setTimeout(() => {
+        if (loopActive) playCelebrationCycle();
+      }, 1000);
+    }
+
+    function playLaugh() {
+      if (!celebrationSoundOn()) return;
+      stopCelebrationAudio(laughAudio);
+      laughAudio = makeCelebrationAudio(window.PayerCelebrationLaugh);
+      if (!laughAudio) return;
+      laughPlaying = true;
+      laughAudio.addEventListener('ended', onLaughEnded);
+      laughAudio.play().catch(() => {});
+    }
+
+    function playCelebrationCycle() {
+      if (!loopActive || !celebrationSoundOn()) return;
+      playClap();
+      window.setTimeout(() => {
+        if (loopActive && celebrationSoundOn()) playLaugh();
+      }, 800);
+    }
+
+    function stopCelebrationSound() {
+      loopActive = false;
+      if (loopTimer) {
+        window.clearTimeout(loopTimer);
+        loopTimer = 0;
+      }
+      stopCelebrationAudio(clapAudio);
+      stopCelebrationAudio(laughAudio);
+      clapAudio = null;
+      laughAudio = null;
+      laughPlaying = false;
+    }
+
+    function startCelebrationLoop() {
+      if (!celebrationDone || loopActive || !celebrationSoundOn()) return;
+      loopActive = true;
+      loopTimer = window.setTimeout(playCelebrationCycle, 600);
+    }
+
+    const CONFETTI_COLORS = ['#ff6b6b', '#ffd166', '#7ed957', '#4cc9f0', '#b388ff', '#ff8fa3'];
+
+    function spawnConfetti() {
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      confetti = Array.from({ length: 56 }, () => ({
+        x0: Math.random() * width,
+        y0: -20 - Math.random() * height * 0.35,
+        vy: 90 + Math.random() * 130,
+        sway: 1.5 + Math.random() * 2.5,
+        phase: Math.random() * Math.PI * 2,
+        rot: Math.random() * Math.PI,
+        spin: -2 + Math.random() * 4,
+        w: 7 + Math.random() * 6,
+        h: 9 + Math.random() * 6,
+        color: CONFETTI_COLORS[Math.floor(Math.random() * CONFETTI_COLORS.length)],
+      }));
+    }
+
+    function drawConfetti(celebT) {
+      ctx.save();
+      confetti.forEach((p) => {
+        const y = p.y0 + p.vy * celebT;
+        const x = p.x0 + Math.sin(celebT * p.sway + p.phase) * 14;
+        const alpha = celebT > 2.2 ? Math.max(0, (2.6 - celebT) / 0.4) : 1;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(x, y);
+        ctx.rotate(p.rot + celebT * p.spin);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        ctx.restore();
+      });
+      ctx.restore();
+    }
+
+    function drawHaParticles(celebT, cx, cy, radius) {
+      // "하하하!" floats on the mole's left side, clear of the banner
+      // below and the speech bubble on the right.
+      ctx.save();
+      ctx.font = '1000 24px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (let i = 0; i < 3; i += 1) {
+        const phase = (((celebT - 0.8 - i * 0.4) % 1.2) + 1.2) % 1.2;
+        const alpha = 1 - phase / 1.2;
+        const x = cx - radius * 1.35;
+        const y = cy - radius * (0.7 - i * 0.25) - phase * 36;
+        ctx.globalAlpha = Math.max(0, alpha);
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = ink;
+        ctx.strokeText('하하하!', x, y);
+        ctx.fillStyle = '#fff';
+        ctx.fillText('하하하!', x, y);
+      }
+      ctx.restore();
+    }
+
+    function drawSpeechBubble(cx, cy, radius, width) {
+      const text = '오늘은 내가 쏜다!';
+      ctx.save();
+      ctx.font = '1000 19px system-ui, sans-serif';
+      const textW = ctx.measureText(text).width;
+      const bw = textW + 30;
+      const bh = 42;
+      let bx = cx + radius * 0.45;
+      if (bx + bw > width - 8) bx = width - 8 - bw;
+      if (bx < 8) bx = 8;
+      const by = cy - radius * 1.0;
+      ctx.fillStyle = '#fff';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 3;
+      roundedRect(ctx, bx, by, bw, bh, 21);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(bx + bw * 0.3, by + bh - 2);
+      ctx.lineTo(bx + bw * 0.18, by + bh + 14);
+      ctx.lineTo(bx + bw * 0.48, by + bh - 2);
+      ctx.closePath();
+      ctx.fillStyle = '#fff';
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = ink;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, bx + bw / 2, by + bh / 2 + 1);
+      ctx.restore();
+    }
+
+    function drawCelebration(celebT) {
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      const L = layout(width, height, options.bottomLimit, items.length);
+      const overlayLimit = options.bottomLimit ?? (height - 100);
+
+      drawScene(finalT);
+
+      // Dim the garden and the other holes; the payer takes the spotlight.
+      ctx.save();
+      ctx.fillStyle = 'rgba(24,18,12,.38)';
+      ctx.fillRect(0, 0, width, height);
+      ctx.restore();
+
+      const payer = items.find((it) => it.isPayer);
+      if (!payer || payer.finalHole == null) return;
+      const cell = L.cells[payer.finalHole];
+      const grow = Math.min(1, celebT / 0.8);
+      const ease = 1 - Math.pow(1 - grow, 3);
+      const overshoot = grow >= 1
+        ? 1 + 0.06 * Math.sin((celebT - 0.8) * 10) * Math.exp(-(celebT - 0.8) * 3)
+        : 1;
+      // The big mole lives in the free band between the status pill (top)
+      // and the compact payer banner (bottom), and stays the main visual.
+      // The mole is a tall, narrow character, so it takes a larger share
+      // of the band than the slime does.
+      const bandTop = celebrationTopY;
+      const bandBottom = celebrationBottomY ?? overlayLimit;
+      const bandH = Math.max(120, bandBottom - bandTop);
+      const targetR = clamp(width * 0.28, 65, 115);
+      const finalR = Math.max(60, Math.min(targetR, bandH * 0.42));
+      const baseR = L.s;
+      const radius = baseR + (finalR - baseR) * ease * overshoot;
+      // The payer hops from its final hole to center stage while growing.
+      const finishX = cell.x;
+      const finishY = cell.y - L.s * 0.55;
+      const cx = finishX + (width / 2 - finishX) * ease;
+      const cyTarget = bandTop + bandH * 0.48;
+      const cy = finishY + (cyTarget - finishY) * ease;
+      const bounce = celebT >= 0.8 ? Math.sin((celebT - 0.8) * 7) * radius * 0.05 : 0;
+
+      const glow = ctx.createRadialGradient
+        ? ctx.createRadialGradient(cx, cy, radius * 0.4, cx, cy, radius * 2.1)
+        : null;
+      if (glow) {
+        glow.addColorStop(0, 'rgba(255,209,102,.55)');
+        glow.addColorStop(1, 'rgba(255,209,102,0)');
+        ctx.save();
+        ctx.fillStyle = glow;
+        ctx.fillRect(cx - radius * 2.1, cy - radius * 2.1, radius * 4.2, radius * 4.2);
+        ctx.restore();
+      }
+
+      drawConfetti(celebT);
+
+      // The anchor hole the big mole sits in (fades in as it arrives).
+      const holeY = cyTarget + finalR * 0.55;
+      ctx.save();
+      ctx.globalAlpha = ease;
+      ctx.fillStyle = HOLE;
+      ctx.beginPath(); ctx.ellipse(width / 2, holeY, finalR * 0.95, finalR * 0.28, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+
+      // Proud while growing, laughing once fully popped; the golden bean
+      // rises into a trophy hold as the laugh starts.
+      const face = celebT >= 0.8 ? 'laughing' : 'proud';
+      const beanRaise = celebT >= 0.8 ? clamp((celebT - 0.8) / 0.2, 0, 1) : 0;
+      drawMoleBody(ctx, cx, cy + bounce, radius, { face, golden: true, glint: true, bean: true, beanRaise });
+
+      // The dirt lip in front of the hole (covers the mole's lower body).
+      ctx.save();
+      ctx.globalAlpha = ease;
+      ctx.fillStyle = DIRT;
+      ctx.beginPath(); ctx.ellipse(width / 2, holeY + finalR * 0.05, finalR * 0.95, finalR * 0.25, 0, 0, Math.PI); ctx.fill();
+      ctx.restore();
+
+      if (celebT >= 0.8) {
+        // The laugh text repeats with the looping laugh sound; it rests
+        // during the breathing gap between loops.
+        if (celebrating || laughPlaying) drawHaParticles(celebT, cx, cy + bounce, radius);
+        drawSpeechBubble(cx, cy + bounce, radius, width);
+      }
+    }
+
+    function startCelebration(now) {
+      celebrating = true;
+      celebrationDone = false;
+      celebStartMs = now;
+      celebT = 0;
+      laughStarted = false;
+      if (typeof options.onCelebrationStart === 'function') {
+        const layout = options.onCelebrationStart();
+        if (layout && typeof layout === 'object') {
+          if (typeof layout.top === 'number' && Number.isFinite(layout.top)) celebrationTopY = layout.top;
+          if (typeof layout.bottom === 'number' && Number.isFinite(layout.bottom)) celebrationBottomY = layout.bottom;
+        } else if (typeof layout === 'number' && Number.isFinite(layout)) {
+          celebrationTopY = layout;
+        }
+      }
+      spawnConfetti();
+      playClap();
+      if (canvas.addEventListener) canvas.addEventListener('click', skipCelebration);
+    }
+
+    function skipCelebration() {
+      if (!celebrating) return;
+      finishCelebration();
+    }
+
+    function finishCelebration() {
+      if (!celebrating && celebrationDone) return;
+      celebrating = false;
+      celebrationDone = true;
+      if (canvas.removeEventListener) canvas.removeEventListener('click', skipCelebration);
+      if (!laughStarted) {
+        stopCelebrationAudio(clapAudio);
+        clapAudio = null;
+      }
+      finished = true;
+      // Keep the big laughing mole on screen as the result scene;
+      // the compact banner stays on top and the sound keeps looping.
+      drawCelebration(2.4);
+      if (celebrationSoundOn()) {
+        loopActive = true;
+        if (!laughPlaying) {
+          loopTimer = window.setTimeout(playCelebrationCycle, 1000);
+        }
+      }
+      if (options.onFinish) options.onFinish();
+    }
+
     function drawCountdown(elapsed) {
       const width = canvas.clientWidth; const height = canvas.clientHeight;
       drawScene(0);
@@ -5144,23 +7368,61 @@ window.MoleGame = (() => {
       const t = elapsed - 3;
       if (!raceStarted) { raceStarted = true; if (options.onRaceStart) options.onRaceStart(); }
       drawScene(t);
-      if (t < maxTime + 0.6) raf = requestAnimationFrame(frame);
-      else { finished = true; drawScene(maxTime + 0.6); if (options.onFinish) options.onFinish(); }
+      if (t < maxTime + 0.6) { raf = requestAnimationFrame(frame); return; }
+      if (!celebrating && !celebrationDone) {
+        finalT = maxTime + 0.6;
+        startCelebration(now);
+      }
+      if (celebrating) {
+        celebT = (now - celebStartMs) / 1000;
+        if (celebT >= 0.8 && !laughStarted) {
+          laughStarted = true;
+          playLaugh();
+        }
+        drawCelebration(celebT);
+        if (celebT >= 2.6) finishCelebration();
+        raf = requestAnimationFrame(frame);
+        return;
+      }
+      if (celebrationDone) {
+        // Keep the scene alive while the result stays: the laugh text
+        // repeats with the looping sound.
+        celebT = (now - celebStartMs) / 1000;
+        drawCelebration(celebT);
+        raf = requestAnimationFrame(frame);
+      }
     }
 
     function start() {
       cancelAnimationFrame(raf);
       finished = false; raceStarted = false; lastCountdownNumber = 0;
+      celebrating = false;
+      celebrationDone = false;
+      celebT = 0;
+      laughStarted = false;
+      celebrationTopY = 140;
+      celebrationBottomY = null;
+      stopCelebrationSound();
+      if (canvas.removeEventListener) canvas.removeEventListener('click', skipCelebration);
       setup();
       startTime = performance.now();
       raf = requestAnimationFrame(frame);
     }
-    function onResize() { resize(); drawScene(0); }
-    function stop() { cancelAnimationFrame(raf); window.removeEventListener('resize', onResize); }
+    function onResize() {
+      resize();
+      if (!celebrating && !celebrationDone) drawScene(0);
+    }
+    function stop() {
+      cancelAnimationFrame(raf);
+      celebrating = false;
+      stopCelebrationSound();
+      if (canvas.removeEventListener) canvas.removeEventListener('click', skipCelebration);
+      window.removeEventListener('resize', onResize);
+    }
     window.addEventListener('resize', onResize);
     setup();
     // _items is a test hook (the app only uses start/stop).
-    return { start, stop, get _items() { return items; } };
+    return { start, stop, stopCelebration: stopCelebrationSound, startCelebrationLoop, get _items() { return items; } };
   }
 
   return { create, createResultImageBlob, _test: { layout, peekAmountAt, drawMoleBody, drawBean } };
@@ -5190,6 +7452,7 @@ window.TodayPayerGames = [
     credit: '♪ BGM: Very Superbeep · Shane Ivers · CC BY',
     bgmFile: 'audio/very-superbeep.mp3',
     bgmVolume: 0.35,
+    celebration: true, // Payer celebration replaces the finish fanfare.
     rule: 'last',
     ruleLabel: '마지막까지 안 터진 알갱이가 물주입니다.',
     create(canvas, options) { return window.PopcornGame.create(canvas, options); },
@@ -5202,6 +7465,7 @@ window.TodayPayerGames = [
     thumb: 'thumbs/octopus.png',
     credit: '♪ BGM: Fluffing a Duck · Kevin MacLeod · CC BY',
     bgmFile: 'audio/fluffing-a-duck.mp3',
+    celebration: true, // Payer celebration replaces the finish fanfare.
     rule: 'token',
     ruleLabel: '황금 커피콩이 나온 컵이 물주입니다.',
     create(canvas, options) { return window.OctopusGame.create(canvas, options); },
@@ -5214,6 +7478,7 @@ window.TodayPayerGames = [
     thumb: 'thumbs/penguin.png',
     credit: '♪ BGM: The Cutest Bunny · Shane Ivers · CC BY',
     bgmFile: 'audio/the-cutest-bunny.mp3',
+    celebration: true, // Payer celebration replaces the finish fanfare.
     rule: 'last',
     ruleLabel: '마지막까지 섬에 남은 펭귄이 물주입니다.',
     create(canvas, options) { return window.PenguinGame.create(canvas, options); },
@@ -5226,6 +7491,7 @@ window.TodayPayerGames = [
     thumb: 'thumbs/cat.png',
     credit: '♪ BGM: Happy Clappy Ukulele · Shane Ivers · CC BY',
     bgmFile: 'audio/happy-clappy-ukulele.mp3',
+    celebration: true, // Payer celebration replaces the finish fanfare.
     rule: 'last',
     ruleLabel: '마지막까지 안 들킨 고양이가 물주입니다.',
     create(canvas, options) { return window.CatGame.create(canvas, options); },
@@ -5238,6 +7504,7 @@ window.TodayPayerGames = [
     thumb: 'thumbs/balloon.png',
     credit: '♪ BGM: Happy Boy End Theme · Kevin MacLeod · CC BY',
     bgmFile: 'audio/happy-boy-end-theme.mp3',
+    celebration: true, // Payer celebration replaces the finish fanfare.
     rule: 'last',
     ruleLabel: '마지막까지 안 터진 풍선이 물주입니다.',
     create(canvas, options) { return window.BalloonGame.create(canvas, options); },
@@ -5250,6 +7517,7 @@ window.TodayPayerGames = [
     thumb: 'thumbs/mole.png',
     credit: '♪ BGM: Merry Go · Kevin MacLeod · CC BY',
     bgmFile: 'audio/merry-go.mp3',
+    celebration: true, // Payer celebration replaces the finish fanfare.
     rule: 'last',
     ruleLabel: '황금콩을 든 두더지가 물주입니다.',
     create(canvas, options) { return window.MoleGame.create(canvas, options); },
@@ -5393,6 +7661,39 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMAQAA
   let bgmAudio = null;
   let raceStarted = false;
   let currentGameOptions = null;
+
+  // Auto-update: the build bakes window.__APP_VERSION__ into the HTML and
+  // deploys the same value as version.json. A running page polls that file;
+  // when a newer build is live it reloads, never mid-game. (A tab already
+  // open on a build from before this checker existed still needs one
+  // manual refresh; from this build on, updates follow automatically.)
+  const APP_VERSION = window.__APP_VERSION__ || 'dev';
+  let updatePending = false;
+  let updateReloadTimer = 0;
+  function updateBusy() {
+    return running || !els.gameSheet.hidden || !els.nameSheet.hidden;
+  }
+  function reloadForUpdate() {
+    if (updateReloadTimer) return;
+    els.statusText.textContent = '새 버전이 나왔어요.\n잠시 후 새로고침할게요.';
+    updateReloadTimer = window.setTimeout(() => {
+      if (window.location && typeof window.location.reload === 'function') window.location.reload();
+    }, 1500);
+  }
+  function maybeReloadForUpdate() {
+    if (updatePending && !updateBusy()) reloadForUpdate();
+  }
+  function checkForUpdate() {
+    if (typeof fetch !== 'function') return;
+    fetch('version.json', { cache: 'no-store' })
+      .then((res) => (res && res.ok ? res.json() : null))
+      .then((data) => {
+        if (!data || typeof data.version !== 'string' || data.version === APP_VERSION) return;
+        updatePending = true;
+        maybeReloadForUpdate();
+      })
+      .catch(() => {});
+  }
 
   // The DOM overlay (credit line + controls) covers the bottom of the canvas.
   // Measure its top edge live and hand it to the games as
@@ -6010,6 +8311,7 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMAQAA
     els.resultMeta.textContent = `${game.title} · 참가자 ${currentDraw.order.length}명`;
     els.statusText.textContent = '결과가 확정됐습니다.\n공유 버튼에서 보낼 방법을 고르세요.';
     if (!celebrationBannerShown) els.resultBanner.hidden = false;
+    maybeReloadForUpdate();
   }
 
   function stopRace() {
@@ -6028,6 +8330,7 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMAQAA
     hideResultBanner();
     drawIdle();
     els.statusText.textContent = '게임을 중지했습니다.\n참가자를 수정하고 다시 시작하세요.';
+    maybeReloadForUpdate();
   }
 
   function startRace() {
@@ -6247,6 +8550,19 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMAQAA
     fetchGlobalRanking().then((top5) => { if (top5) globalRanking = top5; });
     // The report button only appears once the Google Form URL is configured.
     if (REPORT_FORM_BASE && els.reportErrorBtn) els.reportErrorBtn.hidden = false;
+    // Auto-update check: every 5 minutes, when the tab becomes visible
+    // again, and when the page is restored from the back-forward cache.
+    window.setInterval(checkForUpdate, 5 * 60 * 1000);
+    if (typeof document !== 'undefined' && document.addEventListener) {
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) checkForUpdate();
+      });
+    }
+    if (typeof window !== 'undefined' && window.addEventListener) {
+      window.addEventListener('pageshow', (event) => {
+        if (event && event.persisted) checkForUpdate();
+      });
+    }
   }
 
   els.openNamesBtn.addEventListener('click', openNames);
