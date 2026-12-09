@@ -566,7 +566,7 @@ textarea {
 
 </style>
   <script data-goatcounter="https://techhanip.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
-<script>window.__APP_VERSION__ = "20261209-182020-b8da8953";</script>
+<script>window.__APP_VERSION__ = "20261209-190007-4dc2980e";</script>
 </head>
 <body>
   <main class="game-shell">
@@ -2905,7 +2905,8 @@ window.PopcornGame = (() => {
       let bx = cx + radius * 0.45;
       if (bx + bw > width - 8) bx = width - 8 - bw;
       if (bx < 8) bx = 8;
-      const by = cy - radius * 1.15;
+      // Bubble bottom sits 6px above the head top (2026-12-09 Jay feedback).
+      const by = cy - radius - 48;
       ctx.fillStyle = '#fff';
       ctx.strokeStyle = ink;
       ctx.lineWidth = 3;
@@ -3154,8 +3155,7 @@ window.OctopusGame = (() => {
   // the golden bean glowing just above it; the speech bubble sits left of
   // the cup and the "하하하!" particles float right of the octopus, so
   // neither covers the octopus face, the bean, or the banner.
-  // bubbleTextW is the measured width of '오늘은 내가 쏜다!' at 19px bold.
-  function celebrationLayout(width, bandTop, bandBottom, bubbleTextW) {
+  function celebrationLayout(width, bandTop, bandBottom) {
     const bandH = Math.max(120, bandBottom - bandTop);
     let cupR = Math.max(28, Math.min(44, bandH * 0.15, width * 0.11));
     // The stack (octopus + bean + cup + gaps) must fit the band; the
@@ -3184,7 +3184,10 @@ window.OctopusGame = (() => {
       beanY -= overflow;
       cupY -= overflow;
     }
-    const bubble = { x: 8, y: Math.max(bandTop, Math.min(cupY - cupR * 1.0, bandBottom - 42)), w: bubbleTextW + 30, h: 42 };
+    // Two-line bubble, narrow enough to sit fully left of the payer cup
+    // (x 8..133 clears the cup's left edge even on a 360px screen).
+    // Vertically centered on the cup, clear of the bean and the octopus.
+    const bubble = { x: 8, y: Math.min(cupY - 32, bandBottom - 64), w: 125, h: 64 };
     const haX = Math.min(octX + octR * 1.75, width - 42);
     // The particles rise up to 36px above their base while fading, so the
     // base stays at least that far below the band top.
@@ -3392,7 +3395,6 @@ window.OctopusGame = (() => {
     let confetti = [];
     let celebrationTopY = 140;
     let celebrationBottomY = null;
-    let celebrationBubbleTextW = 180;
     let celebStartOct = null;
     let celebStartCup = null;
     let celebPayer = null;
@@ -3628,7 +3630,9 @@ window.OctopusGame = (() => {
     }
 
     function drawSpeechBubble(bx, by, bw, bh) {
-      const text = '오늘은 내가 쏜다!';
+      // Two lines, so the narrow bubble fits left of the payer cup
+      // without the cup covering the text (2026-12-09 Jay feedback).
+      const lines = ['오늘은 내가', '쏜다!'];
       ctx.save();
       ctx.fillStyle = '#fff';
       ctx.strokeStyle = ink;
@@ -3646,10 +3650,11 @@ window.OctopusGame = (() => {
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = ink;
-      ctx.font = '1000 19px system-ui, sans-serif';
+      ctx.font = '1000 18px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(text, bx + bw / 2, by + bh / 2 + 1);
+      ctx.fillText(lines[0], bx + bw / 2, by + bh / 2 - 11);
+      ctx.fillText(lines[1], bx + bw / 2, by + bh / 2 + 12);
       ctx.restore();
     }
 
@@ -3657,7 +3662,7 @@ window.OctopusGame = (() => {
       const width = canvas.clientWidth;
       const height = canvas.clientHeight;
       const bandBottom = celebrationBottomY ?? (options.bottomLimit ?? (height - 100));
-      const L = celebrationLayout(width, celebrationTopY, bandBottom, celebrationBubbleTextW);
+      const L = celebrationLayout(width, celebrationTopY, bandBottom);
 
       drawScene(finalT, finalElapsed, 'play');
 
@@ -3730,10 +3735,6 @@ window.OctopusGame = (() => {
       const payer = items.find((item) => item.isPayer);
       celebPayer = payer || null;
       celebStartCup = payer ? { x: payer.pos.x, y: payer.pos.y, r: payer.pos.r } : { x: width / 2, y: L.tableBottom - 40, r: 30 };
-      ctx.save();
-      ctx.font = '1000 19px system-ui, sans-serif';
-      celebrationBubbleTextW = ctx.measureText('오늘은 내가 쏜다!').width;
-      ctx.restore();
       spawnConfetti();
       playClap();
       if (canvas.addEventListener) canvas.addEventListener('click', skipCelebration);
@@ -4444,7 +4445,8 @@ window.PenguinGame = (() => {
       let bx = cx + radius * 0.45;
       if (bx + bw > width - 8) bx = width - 8 - bw;
       if (bx < 8) bx = 8;
-      const by = cy - radius * 1.15;
+      // Bubble bottom sits 6px above the head top (2026-12-09 Jay feedback).
+      const by = cy - radius * 0.95 - 48;
       ctx.fillStyle = '#fff';
       ctx.strokeStyle = ink;
       ctx.lineWidth = 3;
@@ -5223,13 +5225,15 @@ window.CatGame = (() => {
     }
 
     function drawSpeechBubble(cx, cy, radius, width) {
-      const text = '오늘은 내가 쏜다!';
+      // Two lines, narrow, pushed right of the tall ears (tips at -1.42r)
+      // so it clears the ears and the face (2026-12-09 Jay feedback).
+      const lines = ['오늘은 내가', '쏜다!'];
       ctx.save();
-      ctx.font = '1000 19px system-ui, sans-serif';
-      const textW = ctx.measureText(text).width;
-      const bw = textW + 30;
-      const bh = 42;
-      let bx = cx + radius * 0.45;
+      ctx.font = '1000 18px system-ui, sans-serif';
+      const textW = Math.max(ctx.measureText(lines[0]).width, ctx.measureText(lines[1]).width);
+      const bw = textW + 26;
+      const bh = 64;
+      let bx = cx + radius * 0.55;
       if (bx + bw > width - 8) bx = width - 8 - bw;
       if (bx < 8) bx = 8;
       const by = cy - radius * 1.15;
@@ -5250,7 +5254,8 @@ window.CatGame = (() => {
       ctx.fillStyle = ink;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(text, bx + bw / 2, by + bh / 2 + 1);
+      ctx.fillText(lines[0], bx + bw / 2, by + bh / 2 - 11);
+      ctx.fillText(lines[1], bx + bw / 2, by + bh / 2 + 12);
       ctx.restore();
     }
 
@@ -6191,7 +6196,8 @@ window.BalloonGame = (() => {
       let bx = cx + s * 0.45;
       if (bx + bw > width - 8) bx = width - 8 - bw;
       if (bx < 8) bx = 8;
-      const by = cy - s * 1.15;
+      // Bubble bottom sits 6px above the body top (2026-12-09 Jay feedback).
+      const by = cy - s * 1.12 - 48;
       ctx.fillStyle = '#fff';
       ctx.strokeStyle = ink;
       ctx.lineWidth = 3;
@@ -8371,6 +8377,9 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMAQAA
       draw: currentDraw,
       isSoundOn: () => soundOn,
       onCelebrationStart: () => {
+        // Stop the game BGM before the applause starts, so the
+        // celebration sound plays clean (2026-12-09 Jay feedback).
+        stopBgm();
         // Show the payer banner in compact form at the bottom, so the
         // enlarged character stays fully visible at the top. Returns the
         // free band for the celebration layout: below the status pill and
