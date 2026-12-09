@@ -1,37 +1,118 @@
 {
-  "updatedAt": "2026-12-09T10:09+09:00",
+  "updatedAt": "2026-12-09T15:32+09:00",
   "source": "GoatCounter",
-  "totalPlays": 8,
+  "totalPlays": 12,
+  "prevUpdatedAt": "2026-12-09T15:32+09:00",
   "top5": [
     {
       "no": 1,
       "id": "game001-slime-coffee-race",
       "title": "슬라임 커피레이스",
-      "plays": 2
+      "plays": 5,
+      "rank": 1,
+      "rankChange": 0,
+      "hot": false
     },
     {
       "no": 2,
       "id": "game002-popcorn-pangpang",
       "title": "팝콘 팡팡",
-      "plays": 2
+      "plays": 3,
+      "rank": 2,
+      "rankChange": 0,
+      "hot": false
     },
     {
       "no": 3,
       "id": "game003-octopus-cup-pick",
       "title": "문어 컵 뽑기",
-      "plays": 1
+      "plays": 1,
+      "rank": 3,
+      "rankChange": 0,
+      "hot": false
     },
     {
       "no": 5,
       "id": "game005-cat-box-hide",
       "title": "고양이 박스 숨바꼭질",
-      "plays": 1
+      "plays": 1,
+      "rank": 4,
+      "rankChange": 0,
+      "hot": false
     },
     {
       "no": 6,
       "id": "game006-balloon-party",
       "title": "풍선 파티",
-      "plays": 1
+      "plays": 1,
+      "rank": 5,
+      "rankChange": 0,
+      "hot": false
+    }
+  ],
+  "all": [
+    {
+      "no": 1,
+      "id": "game001-slime-coffee-race",
+      "title": "슬라임 커피레이스",
+      "plays": 5,
+      "rank": 1,
+      "rankChange": 0,
+      "hot": false
+    },
+    {
+      "no": 2,
+      "id": "game002-popcorn-pangpang",
+      "title": "팝콘 팡팡",
+      "plays": 3,
+      "rank": 2,
+      "rankChange": 0,
+      "hot": false
+    },
+    {
+      "no": 3,
+      "id": "game003-octopus-cup-pick",
+      "title": "문어 컵 뽑기",
+      "plays": 1,
+      "rank": 3,
+      "rankChange": 0,
+      "hot": false
+    },
+    {
+      "no": 5,
+      "id": "game005-cat-box-hide",
+      "title": "고양이 박스 숨바꼭질",
+      "plays": 1,
+      "rank": 4,
+      "rankChange": 0,
+      "hot": false
+    },
+    {
+      "no": 6,
+      "id": "game006-balloon-party",
+      "title": "풍선 파티",
+      "plays": 1,
+      "rank": 5,
+      "rankChange": 0,
+      "hot": false
+    },
+    {
+      "no": 7,
+      "id": "game007-mole-coffee-bean",
+      "title": "두더지 커피콩 찾기",
+      "plays": 1,
+      "rank": 6,
+      "rankChange": 0,
+      "hot": false
+    },
+    {
+      "no": 4,
+      "id": "game004-penguin-ice-balance",
+      "title": "펭귄 빙판 균형",
+      "plays": 0,
+      "rank": 7,
+      "rankChange": 0,
+      "hot": false
     }
   ]
 }
