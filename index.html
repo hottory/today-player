@@ -497,14 +497,14 @@ textarea {
 .game-item span { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; font-weight: 800; }
 .game-item em { font-style: normal; color: #e63946; font-weight: 1000; }
 .top-title { margin: 18px 0 8px; font-size: 18px; }
-.top-list { margin: 0; padding-left: 22px; font-size: 14px; font-weight: 900; line-height: 1.55; }
+.top-list { margin: 0; padding-left: 22px; font-size: 18px; font-weight: 900; line-height: 1.55; }
 .top-list li { white-space: nowrap; }
-.top-list .rank-chip { font-size: 11px; font-weight: 900; }
+.top-list .rank-chip { font-size: 13px; font-weight: 900; }
 .top-list .rank-up { color: #e63946; }
 .top-list .rank-down { color: #adb5bd; }
 .top-list .rank-new { color: #1971c2; }
 .top-list .rank-same { color: #ced4da; }
-.top-list .hot-badge { font-size: 11px; font-weight: 900; color: #e63946; margin-left: 3px; }
+.top-list .hot-badge { font-size: 13px; font-weight: 900; color: #e63946; margin-left: 3px; }
 
 /* Error reporting (A안): visible but quiet. */
 .sheet-report {
@@ -4950,11 +4950,11 @@ window.PayerQrData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYwAAAGMAQAA
     if (globalRanking) {
       els.topList.innerHTML = globalRanking.map((entry) => {
         const hot = entry.hot ? '<span class="hot-badge">🔥HOT</span>' : '';
-        return `<li>Game${String(entry.no).padStart(3, '0')} ${entry.title} ${rankChip(entry)}${hot}</li>`;
+        return `<li>${entry.title} ${rankChip(entry)}${hot}</li>`;
       }).join('');
       return;
     }
-    els.topList.innerHTML = window.TodayPayerGames.slice(0, 5).map((item) => `<li>Game${String(item.no).padStart(3, '0')} ${item.title}</li>`).join('');
+    els.topList.innerHTML = window.TodayPayerGames.slice(0, 5).map((item) => `<li>${item.title}</li>`).join('');
   }
   const els = {
     canvas: document.getElementById('gameCanvas'),
