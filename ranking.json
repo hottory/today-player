@@ -1,8 +1,8 @@
 {
-  "updatedAt": "2026-12-09T15:32+09:00",
+  "updatedAt": "2026-12-09T15:37+09:00",
   "source": "GoatCounter",
   "totalPlays": 12,
-  "prevUpdatedAt": "2026-12-09T15:32+09:00",
+  "prevUpdatedAt": "2026-12-09T09:53+09:00",
   "top5": [
     {
       "no": 1,
@@ -10,7 +10,7 @@
       "title": "슬라임 커피레이스",
       "plays": 5,
       "rank": 1,
-      "rankChange": 0,
+      "rankChange": 1,
       "hot": false
     },
     {
@@ -19,8 +19,8 @@
       "title": "팝콘 팡팡",
       "plays": 3,
       "rank": 2,
-      "rankChange": 0,
-      "hot": false
+      "rankChange": "NEW",
+      "hot": true
     },
     {
       "no": 3,
@@ -37,7 +37,7 @@
       "title": "고양이 박스 숨바꼭질",
       "plays": 1,
       "rank": 4,
-      "rankChange": 0,
+      "rankChange": 1,
       "hot": false
     },
     {
@@ -46,7 +46,7 @@
       "title": "풍선 파티",
       "plays": 1,
       "rank": 5,
-      "rankChange": 0,
+      "rankChange": -1,
       "hot": false
     }
   ],
@@ -57,7 +57,7 @@
       "title": "슬라임 커피레이스",
       "plays": 5,
       "rank": 1,
-      "rankChange": 0,
+      "rankChange": 1,
       "hot": false
     },
     {
@@ -66,8 +66,8 @@
       "title": "팝콘 팡팡",
       "plays": 3,
       "rank": 2,
-      "rankChange": 0,
-      "hot": false
+      "rankChange": "NEW",
+      "hot": true
     },
     {
       "no": 3,
@@ -84,7 +84,7 @@
       "title": "고양이 박스 숨바꼭질",
       "plays": 1,
       "rank": 4,
-      "rankChange": 0,
+      "rankChange": 1,
       "hot": false
     },
     {
@@ -93,7 +93,7 @@
       "title": "풍선 파티",
       "plays": 1,
       "rank": 5,
-      "rankChange": 0,
+      "rankChange": -1,
       "hot": false
     },
     {
@@ -102,7 +102,7 @@
       "title": "두더지 커피콩 찾기",
       "plays": 1,
       "rank": 6,
-      "rankChange": 0,
+      "rankChange": -5,
       "hot": false
     },
     {
