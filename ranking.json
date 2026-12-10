@@ -1,14 +1,16 @@
 {
-  "updatedAt": "2026-12-10T09:26+09:00",
+  "updatedAt": "2026-12-11T06:37+09:00",
   "source": "GoatCounter",
-  "totalPlays": 49,
-  "prevUpdatedAt": "2026-12-09T20:02+09:00",
+  "basis": "pure-external (cluster-excluded, play-count-standard.md)",
+  "totalPlays": 24,
+  "excludedPlays": 34,
+  "prevUpdatedAt": "2026-12-10T17:26+09:00",
   "top5": [
     {
       "no": 1,
       "id": "game001-slime-coffee-race",
       "title": "슬라임 커피레이스",
-      "plays": 26,
+      "plays": 13,
       "rank": 1,
       "rankChange": 0,
       "hot": false
@@ -26,28 +28,28 @@
       "no": 7,
       "id": "game007-mole-coffee-bean",
       "title": "두더지 커피콩 찾기",
-      "plays": 4,
+      "plays": 2,
       "rank": 3,
-      "rankChange": 3,
-      "hot": true
+      "rankChange": 0,
+      "hot": false
     },
     {
       "no": 3,
       "id": "game003-octopus-cup-pick",
       "title": "문어 컵 뽑기",
-      "plays": 3,
+      "plays": 1,
       "rank": 4,
-      "rankChange": -1,
+      "rankChange": 0,
       "hot": false
     },
     {
       "no": 4,
       "id": "game004-penguin-ice-balance",
       "title": "펭귄 빙판 균형",
-      "plays": 3,
+      "plays": 1,
       "rank": 5,
-      "rankChange": 2,
-      "hot": true
+      "rankChange": 0,
+      "hot": false
     }
   ],
   "all": [
@@ -55,7 +57,7 @@
       "no": 1,
       "id": "game001-slime-coffee-race",
       "title": "슬라임 커피레이스",
-      "plays": 26,
+      "plays": 13,
       "rank": 1,
       "rankChange": 0,
       "hot": false
@@ -73,45 +75,45 @@
       "no": 7,
       "id": "game007-mole-coffee-bean",
       "title": "두더지 커피콩 찾기",
-      "plays": 4,
+      "plays": 2,
       "rank": 3,
-      "rankChange": 3,
-      "hot": true
+      "rankChange": 0,
+      "hot": false
     },
     {
       "no": 3,
       "id": "game003-octopus-cup-pick",
       "title": "문어 컵 뽑기",
-      "plays": 3,
+      "plays": 1,
       "rank": 4,
-      "rankChange": -1,
+      "rankChange": 0,
       "hot": false
     },
     {
       "no": 4,
       "id": "game004-penguin-ice-balance",
       "title": "펭귄 빙판 균형",
-      "plays": 3,
+      "plays": 1,
       "rank": 5,
-      "rankChange": 2,
-      "hot": true
+      "rankChange": 0,
+      "hot": false
     },
     {
       "no": 5,
       "id": "game005-cat-box-hide",
       "title": "고양이 박스 숨바꼭질",
-      "plays": 3,
+      "plays": 0,
       "rank": 6,
-      "rankChange": -2,
+      "rankChange": 0,
       "hot": false
     },
     {
       "no": 6,
       "id": "game006-balloon-party",
       "title": "풍선 파티",
-      "plays": 3,
+      "plays": 0,
       "rank": 7,
-      "rankChange": -2,
+      "rankChange": 0,
       "hot": false
     }
   ]
