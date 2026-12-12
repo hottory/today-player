@@ -1,16 +1,16 @@
 {
-  "updatedAt": "2026-12-11T09:26+09:00",
+  "updatedAt": "2026-12-12T09:27+09:00",
   "source": "GoatCounter",
   "basis": "pure-external (cluster-excluded, play-count-standard.md)",
-  "totalPlays": 24,
-  "excludedPlays": 34,
-  "prevUpdatedAt": "2026-12-11T06:51+09:00",
+  "totalPlays": 29,
+  "excludedPlays": 41,
+  "prevUpdatedAt": "2026-12-11T09:26+09:00",
   "top5": [
     {
       "no": 1,
       "id": "game001-slime-coffee-race",
       "title": "슬라임 커피레이스",
-      "plays": 13,
+      "plays": 17,
       "rank": 1,
       "rankChange": 0,
       "hot": false
@@ -19,7 +19,7 @@
       "no": 2,
       "id": "game002-popcorn-pangpang",
       "title": "팝콘 팡팡",
-      "plays": 7,
+      "plays": 8,
       "rank": 2,
       "rankChange": 0,
       "hot": false
@@ -57,7 +57,7 @@
       "no": 1,
       "id": "game001-slime-coffee-race",
       "title": "슬라임 커피레이스",
-      "plays": 13,
+      "plays": 17,
       "rank": 1,
       "rankChange": 0,
       "hot": false
@@ -66,7 +66,7 @@
       "no": 2,
       "id": "game002-popcorn-pangpang",
       "title": "팝콘 팡팡",
-      "plays": 7,
+      "plays": 8,
       "rank": 2,
       "rankChange": 0,
       "hot": false
