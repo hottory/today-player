@@ -1,16 +1,16 @@
 {
-  "updatedAt": "2026-12-13T09:26+09:00",
+  "updatedAt": "2026-12-14T09:27+09:00",
   "source": "GoatCounter",
   "basis": "pure-external (cluster-excluded, play-count-standard.md)",
-  "totalPlays": 31,
+  "totalPlays": 32,
   "excludedPlays": 41,
-  "prevUpdatedAt": "2026-12-12T09:27+09:00",
+  "prevUpdatedAt": "2026-12-13T09:26+09:00",
   "top5": [
     {
       "no": 1,
       "id": "game001-slime-coffee-race",
       "title": "슬라임 커피레이스",
-      "plays": 18,
+      "plays": 19,
       "rank": 1,
       "rankChange": 0,
       "hot": false
@@ -30,7 +30,7 @@
       "title": "문어 컵 뽑기",
       "plays": 2,
       "rank": 3,
-      "rankChange": 1,
+      "rankChange": 0,
       "hot": false
     },
     {
@@ -39,7 +39,7 @@
       "title": "두더지 커피콩 찾기",
       "plays": 2,
       "rank": 4,
-      "rankChange": -1,
+      "rankChange": 0,
       "hot": false
     },
     {
@@ -57,7 +57,7 @@
       "no": 1,
       "id": "game001-slime-coffee-race",
       "title": "슬라임 커피레이스",
-      "plays": 18,
+      "plays": 19,
       "rank": 1,
       "rankChange": 0,
       "hot": false
@@ -77,7 +77,7 @@
       "title": "문어 컵 뽑기",
       "plays": 2,
       "rank": 3,
-      "rankChange": 1,
+      "rankChange": 0,
       "hot": false
     },
     {
@@ -86,7 +86,7 @@
       "title": "두더지 커피콩 찾기",
       "plays": 2,
       "rank": 4,
-      "rankChange": -1,
+      "rankChange": 0,
       "hot": false
     },
     {
